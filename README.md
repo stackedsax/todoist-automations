@@ -95,7 +95,7 @@ Open the Apps Script editor. Go to **Project Settings** (gear icon) › **Script
 
 The public API (`https://public-api.granola.ai/v1`) only returns notes that already have a generated summary. Meetings with no summary yet show up in the daily summary-check task.
 
-**Anthropic.** Make an API key in the Anthropic Console, then set `CLAUDE_MODEL` to a model id you have access to. Every extraction call uses forced tool output, so the model must support tool use. All current models do.
+**Anthropic.** Make an API key in the Anthropic Console, then set `CLAUDE_MODEL` to a model id you have access to. Every extraction call asks the model to answer through a single `emit` tool, so the model must support tool use. All current models do, including Claude Fable 5.1 (which rejects *forced* tool use, so the code does not force it).
 
 ### 3. Slack (optional)
 

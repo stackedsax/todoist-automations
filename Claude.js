@@ -1,13 +1,18 @@
 /**
- * Claude — Anthropic Messages API with forced tool use for structured JSON.
+ * Claude — Anthropic Messages API with a single `emit` tool for structured JSON.
  *
- * Reference: https://docs.anthropic.com/en/api/messages
+ * Reference: https://platform.claude.com/docs/en/api/messages
  *   POST https://api.anthropic.com/v1/messages
  *   headers: x-api-key, anthropic-version: 2023-06-01, content-type: application/json
  *   body: {model, max_tokens, system, messages:[{role:"user", content}], tools:[{name, description, input_schema}],
- *          tool_choice:{type:"tool", name}}
+ *          tool_choice:{type:"auto", disable_parallel_tool_use:true}}
  *   response: {content:[{type:"tool_use", id, name, input}, …], stop_reason, usage}
- * Tool use docs: https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/implement-tool-use
+ * Tool use docs: https://platform.claude.com/docs/en/docs/agents-and-tools/tool-use/implement-tool-use
+ *
+ * Forced tool use (tool_choice type "tool"/"any") returns HTTP 400 on Claude Fable 5.1 / Mythos 5.1
+ * (https://platform.claude.com/docs/en/api/errors#forced-tool-use-not-supported), so the call uses
+ * tool_choice "auto" plus a system instruction that the only valid reply is one `emit` call. A reply
+ * without an `emit` block throws, and callers treat that like any other failed extraction (retried).
  */
 const Claude = {
   URL: 'https://api.anthropic.com/v1/messages',
@@ -15,6 +20,8 @@ const Claude = {
   TOOL: 'emit',
   MAX_USER_CHARS: 150000,
   DEFAULT_MAX_TOKENS: 4096,
+  /** Appended to every system prompt so models that do not support forced tool use still call `emit`. */
+  EMIT_INSTRUCTION: 'Reply only by calling the `emit` tool exactly once with the complete result. Never answer in text.',
 
   /** Last response usage ({input_tokens, output_tokens}) for run logging. */
   lastUsage: null,
@@ -38,9 +45,9 @@ const Claude = {
         description: req.description || 'Return the result as structured JSON matching the input schema.',
         input_schema: req.schema
       }],
-      tool_choice: { type: 'tool', name: Claude.TOOL }
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true }
     };
-    if (req.system) body.system = req.system;
+    body.system = req.system ? req.system + '\n\n' + Claude.EMIT_INSTRUCTION : Claude.EMIT_INSTRUCTION;
     if (typeof req.temperature === 'number') body.temperature = req.temperature;
 
     const res = Http.fetchJson(Claude.URL, {

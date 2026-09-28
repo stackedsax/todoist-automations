@@ -23,7 +23,7 @@ const toolResponse = (input, extra) => respond.json(Object.assign({
 }, extra || {}));
 
 describe('Claude.json', () => {
-  test('builds a forced tool-use request and returns the tool input', () => {
+  test('builds an auto tool-use request with the emit instruction and returns the tool input', () => {
     const ctx = setup();
     ctx.__mocks.UrlFetchApp.__on('POST', URL, toolResponse({ items: [{ title: 'Send deck' }] }));
     const out = ctx.Claude.json({ system: 'sys', user: 'transcript', schema: SCHEMA, maxTokens: 2000 });
@@ -37,21 +37,22 @@ describe('Claude.json', () => {
     expect(call.json).toEqual({
       model: 'claude-test-model',
       max_tokens: 2000,
-      system: 'sys',
+      system: 'sys\n\n' + ctx.Claude.EMIT_INSTRUCTION,
       messages: [{ role: 'user', content: 'transcript' }],
       tools: [{ name: 'emit', description: expect.any(String), input_schema: SCHEMA }],
-      tool_choice: { type: 'tool', name: 'emit' }
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true }
     });
+    expect(call.json.tool_choice.type).not.toBe('tool'); // forced tool use is a 400 on Fable/Mythos 5.1
     expect(ctx.Claude.lastUsage).toEqual({ input_tokens: 100, output_tokens: 20 });
   });
 
-  test('defaults max_tokens, omits system when absent, supports model/temperature override', () => {
+  test('defaults max_tokens, uses the emit instruction alone when no system prompt, supports model/temperature override', () => {
     const ctx = setup();
     ctx.__mocks.UrlFetchApp.__on('POST', URL, toolResponse({ items: [] }));
     ctx.Claude.json({ user: 'u', schema: SCHEMA, model: 'other', temperature: 0 });
     const body = ctx.__mocks.UrlFetchApp.__calls[0].json;
     expect(body.max_tokens).toBe(4096);
-    expect(body.system).toBeUndefined();
+    expect(body.system).toBe(ctx.Claude.EMIT_INSTRUCTION);
     expect(body.model).toBe('other');
     expect(body.temperature).toBe(0);
   });

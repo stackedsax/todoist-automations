@@ -191,7 +191,7 @@ Verify every endpoint against https://developer.todoist.com/api/v1/ (list endpoi
 
 ## Claude client
 
-`Claude.json({system, user, schema, maxTokens})`: POST `https://api.anthropic.com/v1/messages` with headers `x-api-key`, `anthropic-version: 2023-06-01`; model `Config.require('CLAUDE_MODEL')`; one tool named `emit` whose `input_schema` is `schema`; `tool_choice: {type: "tool", name: "emit"}`; return the tool_use block's `input`. Truncate user content to ~150k chars with a marker. Retries via Http.
+`Claude.json({system, user, schema, maxTokens})`: POST `https://api.anthropic.com/v1/messages` with headers `x-api-key`, `anthropic-version: 2023-06-01`; model `Config.require('CLAUDE_MODEL')`; one tool named `emit` whose `input_schema` is `schema`; `tool_choice: {type: "auto", disable_parallel_tool_use: true}` plus a fixed system instruction that the only valid reply is one `emit` call (forced tool use returns 400 on Claude Fable 5.1 / Mythos 5.1); throw if the reply has no `emit` tool_use block, else return its `input`. Truncate user content to ~150k chars with a marker. Retries via Http.
 
 ## Meeting pipeline (`runMeetings`)
 

@@ -320,7 +320,8 @@ describe('Integration: runMeetings end to end', () => {
     expect(claude[0].headers['anthropic-version']).toBe('2023-06-01');
     const cb = claude[0].json;
     expect(cb.model).toBe('claude-sonnet-5');
-    expect(cb.tool_choice).toEqual({ type: 'tool', name: 'emit' });
+    expect(cb.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true }); // forced tool use is a 400 on Fable/Mythos 5.1
+    expect(cb.system).toContain(w.ctx.Claude.EMIT_INSTRUCTION);
     expect(cb.tools).toHaveLength(1);
     expect(cb.tools[0].name).toBe('emit');
     expect(cb.tools[0].input_schema.type).toBe('object');
