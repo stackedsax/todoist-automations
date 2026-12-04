@@ -67,7 +67,7 @@ Tests live in `__tests__/`. Shared harness: `__tests__/helpers/gas.js` exports `
 ## Script Properties (Config)
 
 Required: `TODOIST_API_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `GRANOLA_API_KEY`.
-Optional: `FIREFLIES_API_KEY`, `SLACK_WORKSPACES` (JSON array `[{"name":"ISC","token":"xoxp-…","project":"ISC"},{"name":"GR-OSS","token":"xoxp-…","project":"GR"}]`), `ROUTING` (JSON override, merged over defaults), `IDENTITY` (JSON override), `BACKFILL_DAYS`, `DIRECT_CONFIDENCE` (default `high`), `STATE_SHEET_ID` (set automatically), `TRIAGE_URL` (set automatically from `ScriptApp.getService().getUrl()` when available).
+Optional: `FIREFLIES_API_KEY` and/or `FIREFLIES_API_KEYS` (JSON array of keys or `{name, key}` objects; every account is listed, see `Config.firefliesAccounts`), `SLACK_WORKSPACES` (JSON array `[{"name":"ISC","token":"xoxp-…","project":"ISC"},{"name":"GR-OSS","token":"xoxp-…","project":"GR"}]`), `ROUTING` (JSON override, merged over defaults), `IDENTITY` (JSON override), `BACKFILL_DAYS`, `DIRECT_CONFIDENCE` (default `high`), `STATE_SHEET_ID` (set automatically), `TRIAGE_URL` (set automatically from `ScriptApp.getService().getUrl()` when available).
 
 `Config.get(key, default)`, `Config.require(key)` (throws `Missing Script Property: KEY` listing how to set it), `Config.json(key, default)`, `Config.identity()`, `Config.routing()`.
 
@@ -196,8 +196,8 @@ Verify every endpoint against https://developer.todoist.com/api/v1/ (list endpoi
 ## Meeting pipeline (`runMeetings`)
 
 1. Lock + deadline. Cursor `granola.updatedAfter` (default: now − 2 days on first run). `Granola.listNotes({updatedAfter})` → for each note id not in ledger (key `granola:<id>`), `Granola.getNote(id, {transcript: true})` (fallback to `/transcript` pagination on 413 or when inline transcript missing). Notes with no summary are not returned by the API — that's handled by `runSummaryCheck`.
-2. If `FIREFLIES_API_KEY` set: `Fireflies.listSince(fromDate)` → meetings not in ledger.
-3. `Dedupe.mergeMeetings(meetings)`: same meeting if |start difference| ≤ 10 min AND (attendee email overlap ≥ 1 other person OR normalised title similarity ≥ 0.6). Prefer Granola as primary; attach Fireflies transcript only if primary lacks one; record `alsoRecordedBy`. Ledger BOTH keys when processed.
+2. If any Fireflies account is configured: `Fireflies.listSince(fromDate)` lists every account → meetings not in ledger (each carries `account`).
+3. `Dedupe.mergeMeetings(meetings)`: same meeting if |start difference| ≤ 10 min AND (attendee email overlap ≥ 1 other person OR normalised title similarity ≥ 0.6). Prefer Granola as primary; attach Fireflies transcript only if primary lacks one; record `alsoRecordedBy`. Two recordings never merge when they share source and `account`; two Fireflies accounts recording the same meeting do merge. Ledger BOTH keys when processed.
 4. `CalendarLookup.find(meeting)` → `{calendarEmail, eventTitle, attendeeEmails}|null` (search Alex's calendars in `routing.calendars` for events overlapping `start` ±15 min; prefer matching `calendarEventId`/iCalUID, then title similarity). Needs `CalendarApp.getCalendarById`.
 5. `Route.project(meeting, calendarHit)` → `{project, confidence, reason}`: calendar email → high; else attendee domains (excluding Alex's own emails and generic providers) majority → med (high if unanimous); else null/low (LLM suggestion used, capped at low confidence).
 6. `Extract.meeting(meeting, {routeHint, sectionsByProject, feedback})` → items.

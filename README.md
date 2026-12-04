@@ -80,6 +80,7 @@ Open the Apps Script editor. Go to **Project Settings** (gear icon) › **Script
 | `ANTHROPIC_API_KEY` | yes | https://console.anthropic.com › Settings › API keys |
 | `CLAUDE_MODEL` | yes | A current Anthropic model id, e.g. `claude-opus-5-5`. `checkSetup` checks that it exists |
 | `FIREFLIES_API_KEY` | no | Fireflies › Settings › Developer settings › API key. Makes Fireflies a backup source |
+| `FIREFLIES_API_KEYS` | no | More Fireflies accounts: JSON array `[{"name":"ISC","key":"…"},{"name":"GR","key":"…"}]` (plain key strings also work). Every account is queried; a meeting recorded by two accounts is merged. `checkSetup` verifies each key |
 | `SLACK_WORKSPACES` | no | JSON array, see [Slack](#3-slack-optional) |
 | `SLACK_TODO_EMOJI` | no | Reaction name that means "make this a task" (default `todo`) |
 | `ROUTING` | no | JSON merged over the default routing (projects, calendars, domains, sectionHints, neverUseSections) |

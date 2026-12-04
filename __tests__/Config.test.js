@@ -90,6 +90,17 @@ describe('Config', () => {
     expect(c.isMyName('Someone')).toBe(false);
   });
 
+  test('firefliesAccounts merges FIREFLIES_API_KEY and FIREFLIES_API_KEYS, dropping blanks and duplicates', () => {
+    expect(load().Config.firefliesAccounts()).toEqual([]);
+    expect(load({ FIREFLIES_API_KEY: ' k1 ' }).Config.firefliesAccounts()).toEqual([{ name: 'default', key: 'k1' }]);
+    const keys = JSON.stringify([{ name: 'ISC', key: 'k2' }, 'k3', { name: 'dup', key: 'k1' }, { name: 'blank', key: '' }, null, { token: 'k4' }]);
+    expect(load({ FIREFLIES_API_KEY: 'k1', FIREFLIES_API_KEYS: keys }).Config.firefliesAccounts()).toEqual([
+      { name: 'default', key: 'k1' }, { name: 'ISC', key: 'k2' }, { name: 'account 3', key: 'k3' }, { name: 'account 4', key: 'k4' }
+    ]);
+    expect(load({ FIREFLIES_API_KEYS: '{"a":1}' }).Config.firefliesAccounts()).toEqual([]);
+    expect(() => load({ FIREFLIES_API_KEYS: 'nope' }).Config.firefliesAccounts()).toThrow(/FIREFLIES_API_KEYS is not valid JSON/);
+  });
+
   test('slackWorkspaces parses JSON array or returns []', () => {
     expect(load().Config.slackWorkspaces()).toEqual([]);
     const ws = [{ name: 'ISC', token: 'xoxp-1', project: 'ISC' }];

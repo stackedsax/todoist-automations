@@ -7,7 +7,7 @@ const FILES = ['Config.js', 'Util.js', 'Http.js', 'Fireflies.js'];
 const load = (props) => {
   const ctx = loadGas(FILES, { props: Object.assign({ FIREFLIES_API_KEY: 'ff_test' }, props || {}) });
   ctx.Http.jitter_ = () => 0;
-  ctx.Fireflies.ownerId_ = 'u_alex'; // skip the `user` lookup; covered by its own tests
+  ctx.Fireflies.ownerIds_ = { ff_test: 'u_alex' }; // skip the `user` lookup; covered by its own tests
   return ctx;
 };
 
@@ -61,10 +61,85 @@ describe('Fireflies.graphql', () => {
     expect(() => ctx.Fireflies.graphql('{x}')).toThrow('Fireflies GraphQL error: Too many requests');
   });
 
-  test('enabled() reflects FIREFLIES_API_KEY', () => {
+  test('enabled() reflects FIREFLIES_API_KEY / FIREFLIES_API_KEYS', () => {
     expect(load().Fireflies.enabled()).toBe(true);
     expect(loadGas(FILES).Fireflies.enabled()).toBe(false);
+    expect(loadGas(FILES, { props: { FIREFLIES_API_KEYS: '["ff_a"]' } }).Fireflies.enabled()).toBe(true);
     expect(() => loadGas(FILES).Fireflies.graphql('{x}')).toThrow(/Missing Script Property: FIREFLIES_API_KEY/);
+    expect(() => loadGas(FILES).Fireflies.listSince('2026-09-01')).toThrow(/Missing Script Property: FIREFLIES_API_KEY/);
+  });
+
+  test('graphql(query, vars, key) authenticates as that key', () => {
+    const ctx = load();
+    ctx.__mocks.UrlFetchApp.__on('POST', URL, respond.json({ data: { ok: 1 } }));
+    ctx.Fireflies.graphql('{ user { email } }', {}, 'ff_other');
+    expect(ctx.__mocks.UrlFetchApp.__calls[0].headers.Authorization).toBe('Bearer ff_other');
+  });
+});
+
+describe('Fireflies multiple accounts', () => {
+  const KEYS = JSON.stringify([{ name: 'ISC', key: 'ff_isc' }, { name: 'GR', key: 'ff_gr' }]);
+  const two = () => {
+    const ctx = load({ FIREFLIES_API_KEY: '', FIREFLIES_API_KEYS: KEYS });
+    ctx.Fireflies.ownerIds_ = { ff_isc: 'u_isc', ff_gr: 'u_gr' };
+    return ctx;
+  };
+  const keyOf = req => req.headers.Authorization.replace('Bearer ', '');
+  // ISC account recorded the ISC weekly; the GR account recorded a different meeting.
+  const grMeeting = () => Object.assign(iscMeeting(), {
+    id: '01JGRSYNC', title: 'Armada sync', organizer_email: 'alex@gr-oss.io',
+    participants: ['alex@gr-oss.io', 'dave@gr-oss.io'], meeting_attendees: [], date: Date.parse('2026-09-25T09:00:00Z')
+  });
+
+  test('lists every account with its own owner filter and fetches transcripts with the listing key', () => {
+    const ctx = two();
+    ctx.__mocks.UrlFetchApp.__on('POST', URL, req => {
+      const key = keyOf(req);
+      if (/transcript\(id/.test(req.json.query)) {
+        const id = req.json.variables.id;
+        const mine = (key === 'ff_isc' && id === '01JCISCWEEKLY0924') || (key === 'ff_gr' && id === '01JGRSYNC');
+        return respond.json({ data: { transcript: mine ? (id === '01JGRSYNC' ? grMeeting() : iscMeeting()) : null } });
+      }
+      return respond.json({ data: { transcripts: key === 'ff_isc' ? [iscMeeting()] : [grMeeting()] } });
+    });
+    const out = ctx.Fireflies.listSince('2026-09-20');
+    expect(out.map(m => [m.sourceId, m.account])).toEqual([['01JCISCWEEKLY0924', 'ISC'], ['01JGRSYNC', 'GR']]);
+    expect(out.every(m => m.transcript && m.transcript.length)).toBe(true);
+    const calls = ctx.__mocks.UrlFetchApp.__calls;
+    const lists = calls.filter(c => /transcripts\(/.test(c.json.query));
+    expect(lists.map(c => [keyOf(c), c.json.variables.userId])).toEqual([['ff_isc', 'u_isc'], ['ff_gr', 'u_gr']]);
+    const ones = calls.filter(c => /transcript\(id/.test(c.json.query));
+    expect(ones.map(c => [keyOf(c), c.json.variables.id])).toEqual([['ff_isc', '01JCISCWEEKLY0924'], ['ff_gr', '01JGRSYNC']]);
+  });
+
+  test('get(id) tries each account in order and tags the meeting with the account that has it', () => {
+    const ctx = two();
+    ctx.__mocks.UrlFetchApp.__on('POST', URL, req => respond.json({
+      data: { transcript: keyOf(req) === 'ff_gr' && req.json.variables.id === '01JGRSYNC' ? grMeeting() : null }
+    }));
+    const m = ctx.Fireflies.get('01JGRSYNC');
+    expect(m.account).toBe('GR');
+    expect(ctx.__mocks.UrlFetchApp.__calls.map(keyOf)).toEqual(['ff_isc', 'ff_gr']);
+    expect(ctx.Fireflies.get('nope')).toBeNull();
+  });
+
+  test('a single FIREFLIES_API_KEY is the "default" account and plain strings in FIREFLIES_API_KEYS are accepted', () => {
+    const ctx = load({ FIREFLIES_API_KEYS: '["ff_b", "ff_test"]' });
+    expect(ctx.Fireflies.accounts()).toEqual([{ name: 'default', key: 'ff_test' }, { name: 'account 2', key: 'ff_b' }]);
+  });
+
+  test('owner ids are cached per key', () => {
+    const ctx = two();
+    ctx.Fireflies.ownerIds_ = {};
+    ctx.__mocks.UrlFetchApp.__on('POST', URL, req => /user \{/.test(req.json.query)
+      ? respond.json({ data: { user: { user_id: 'owner_of_' + keyOf(req) } } })
+      : respond.json({ data: { transcripts: [] } }));
+    ctx.Fireflies.listSince('2026-09-20');
+    const cache = ctx.CacheService.getScriptCache();
+    expect(cache.get('fireflies.ownerUserId.' + ctx.Util.hash('ff_isc', 12))).toBe('owner_of_ff_isc');
+    expect(cache.get('fireflies.ownerUserId.' + ctx.Util.hash('ff_gr', 12))).toBe('owner_of_ff_gr');
+    const lists = ctx.__mocks.UrlFetchApp.__calls.filter(c => /transcripts\(/.test(c.json.query));
+    expect(lists.map(c => c.json.variables.userId)).toEqual(['owner_of_ff_isc', 'owner_of_ff_gr']);
   });
 });
 
@@ -108,7 +183,7 @@ describe('Fireflies.listTranscripts', () => {
 describe('Fireflies.ownerUserId', () => {
   test('looks up the key owner once, caches in memory and CacheService', () => {
     const ctx = load();
-    ctx.Fireflies.ownerId_ = undefined;
+    ctx.Fireflies.ownerIds_ = {};
     ctx.__mocks.UrlFetchApp.__on('POST', URL, req => /user \{/.test(req.json.query)
       ? respond.json({ data: { user: { user_id: 'u_123', email: 'alex@insightsoftmax.com', name: 'Alex Scammon' } } })
       : respond.json({ data: { transcripts: [] } }));
@@ -117,15 +192,15 @@ describe('Fireflies.ownerUserId', () => {
     const calls = ctx.__mocks.UrlFetchApp.__calls;
     expect(calls.filter(c => /user \{/.test(c.json.query))).toHaveLength(1);
     expect(calls.filter(c => /transcripts\(/.test(c.json.query)).every(c => c.json.variables.userId === 'u_123')).toBe(true);
-    expect(ctx.CacheService.getScriptCache().get('fireflies.ownerUserId')).toBe('u_123');
-    ctx.Fireflies.ownerId_ = undefined; // new execution: served from CacheService
+    expect(ctx.CacheService.getScriptCache().get('fireflies.ownerUserId.' + ctx.Util.hash('ff_test', 12))).toBe('u_123');
+    ctx.Fireflies.ownerIds_ = {}; // new execution: served from CacheService
     expect(ctx.Fireflies.ownerUserId()).toBe('u_123');
     expect(calls.filter(c => /user \{/.test(c.json.query))).toHaveLength(1);
   });
 
   test('a failed lookup lists without user_id (email guard still applies)', () => {
     const ctx = load();
-    ctx.Fireflies.ownerId_ = undefined;
+    ctx.Fireflies.ownerIds_ = {};
     ctx.__mocks.UrlFetchApp.__on('POST', URL, req => /user \{/.test(req.json.query)
       ? respond.json({ errors: [{ message: 'forbidden' }] })
       : respond.json({ data: { transcripts: [] } }));

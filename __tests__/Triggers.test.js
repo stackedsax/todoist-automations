@@ -59,6 +59,8 @@ function wire(ctx, opts) {
   });
   U.__on('GET', /api\.anthropic\.com\/v1\/models\//, o.claude || respond.json({ type: 'model', id: 'claude-sonnet-4-5', display_name: 'Claude Sonnet 4.5' }));
   U.__on('GET', /public-api\.granola\.ai\/v1\/notes/, o.granola || respond.json({ notes: [{ id: 'not_1', title: 'x' }], hasMore: false, cursor: null }));
+  U.__on('POST', 'https://api.fireflies.ai/graphql', o.fireflies || (req => respond.json(
+    { data: { user: { user_id: 'u1', email: req.headers.Authorization.replace('Bearer ', '') + '@example.com', name: 'Alex' } } })));
   U.__on('POST', 'https://slack.com/api/auth.test', o.slack || (req => respond.json(
     { ok: true, user: 'alex', team: req.headers.Authorization.indexOf('isc') >= 0 ? 'ISC' : 'GR-OSS', user_id: 'U1' },
     200, { 'X-OAuth-Scopes': SLACK_SCOPES })));
@@ -412,6 +414,27 @@ describe('checkSetup', () => {
     expect(warns).toMatch(/DIRECT_CONFIDENCE should be high, med or low/);
     expect(warns).toMatch(/BACKFILL_DAYS should be a positive number/);
     expect(warns).toMatch(/Script time zone is Europe\/London/);
-    expect(r.info.join('\n')).toMatch(/Fireflies backup: enabled/);
+    expect(r.info.join('\n')).toMatch(/Fireflies backup: enabled for default \(ff@example.com\)/);
+  });
+
+  test('verifies every Fireflies account and reports a rejected key', () => {
+    const ctx = load({
+      props: Object.assign({}, ALL_PROPS, { FIREFLIES_API_KEYS: JSON.stringify([{ name: 'ISC', key: 'ff_isc' }, { name: 'GR', key: 'ff_bad' }]) })
+    });
+    wire(ctx, {
+      fireflies: req => (/ff_bad/.test(req.headers.Authorization)
+        ? respond.json({ errors: [{ message: 'Invalid API key' }], data: null })
+        : respond.json({ data: { user: { user_id: 'u1', email: 'alex@insightsoftmax.com' } } }))
+    });
+    const r = ctx.checkSetup();
+    expect(r.info.join('\n')).toMatch(/Fireflies backup: enabled for ISC \(alex@insightsoftmax.com\)/);
+    expect(r.errors).toEqual(['Fireflies: the key for "GR" was rejected (Fireflies GraphQL error: Invalid API key).']);
+  });
+
+  test('invalid FIREFLIES_API_KEYS JSON is reported', () => {
+    const ctx = load({ props: Object.assign({}, ALL_PROPS, { FIREFLIES_API_KEYS: '[oops' }) });
+    wire(ctx);
+    const r = ctx.checkSetup();
+    expect(r.errors.join('\n')).toMatch(/FIREFLIES_API_KEYS is not valid JSON/);
   });
 });

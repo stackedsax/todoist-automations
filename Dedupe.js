@@ -19,7 +19,8 @@ const Dedupe = {
   /**
    * Merge recordings of the same meeting across sources.
    * Same meeting: |start difference| <= 10 min AND (>= 1 shared attendee email other than Alex's
-   * OR normalised title similarity >= 0.6). Only recordings from DIFFERENT sources merge.
+   * OR normalised title similarity >= 0.6). Only recordings from DIFFERENT recorders merge: a
+   * different source, or the same source through a different account (two Fireflies accounts).
    * The Granola recording is primary; a secondary's transcript / action items / attendees fill only
    * what the primary lacks. Each result carries alsoRecordedBy [{source, sourceId, url}] and
    * mergedKeys (every source key, primary first) so the caller can ledger all of them.
@@ -36,7 +37,7 @@ const Dedupe = {
     const groups = []; // {primary, members: [meeting]}
     list.forEach(function (m) {
       const g = groups.find(function (grp) {
-        if (grp.members.some(function (x) { return x.source === m.source; })) return false;
+        if (grp.members.some(function (x) { return Dedupe.sameRecorder_(x, m); })) return false;
         return Dedupe.sameMeeting(grp.members[0], m);
       });
       if (g) g.members.push(m);
@@ -44,6 +45,11 @@ const Dedupe = {
     });
     return groups.map(function (g) { return Dedupe.combine_(g.members); })
       .sort(function (a, b) { return Dedupe.startMs_(a) - Dedupe.startMs_(b); });
+  },
+
+  /** Same source AND same account (a group holds at most one recording per recorder). */
+  sameRecorder_(a, b) {
+    return a.source === b.source && (a.account || null) === (b.account || null);
   },
 
   /** True if two meetings look like the same real meeting (see mergeMeetings). */

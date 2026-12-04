@@ -154,10 +154,7 @@ function checkSetup() {
   step('Script Properties', function () { setupCheckProperties_(r); });
   step('Claude', function () { setupCheckClaude_(r); });
   step('Granola', function () { setupCheckGranola_(r); });
-  step('Fireflies', function () {
-    if (Config.get('FIREFLIES_API_KEY')) r.info.push('Fireflies backup: enabled (FIREFLIES_API_KEY set).');
-    else r.info.push('Fireflies backup: disabled (FIREFLIES_API_KEY not set; optional).');
-  });
+  step('Fireflies', function () { setupCheckFireflies_(r); });
   step('Slack', function () { setupCheckSlack_(r); });
   step('Todoist', function () { setupCheckTodoist_(r); });
   step('State sheet', function () {
@@ -190,7 +187,7 @@ function setupCheckProperties_(r) {
       r.errors.push('Missing Script Property ' + k + ' (' + PROP_HELP_[k] + '). Set it in Project Settings > Script Properties.');
     }
   });
-  ['ROUTING', 'IDENTITY', 'SLACK_WORKSPACES'].forEach(function (k) {
+  ['ROUTING', 'IDENTITY', 'SLACK_WORKSPACES', 'FIREFLIES_API_KEYS'].forEach(function (k) {
     try {
       Config.json(k, null);
     } catch (e) {
@@ -223,6 +220,23 @@ function setupCheckClaude_(r) {
     else if (e.status === 404) r.errors.push('Claude: CLAUDE_MODEL "' + model + '" was not found. Use a current model id.');
     else r.warnings.push('Claude: could not verify the model (' + setupErr_(e) + ').');
   }
+}
+
+/** One `user` query per Fireflies account to prove each key works and show whose it is. */
+function setupCheckFireflies_(r) {
+  const accounts = Config.firefliesAccounts();
+  if (!accounts.length) {
+    r.info.push('Fireflies backup: disabled (no FIREFLIES_API_KEY or FIREFLIES_API_KEYS; optional).');
+    return;
+  }
+  accounts.forEach(function (a) {
+    try {
+      const u = Fireflies.graphql('query User { user { user_id email name } }', {}, a.key).user || {};
+      r.info.push('Fireflies backup: enabled for ' + a.name + (u.email ? ' (' + u.email + ')' : '') + '.');
+    } catch (e) {
+      r.errors.push('Fireflies: the key for "' + a.name + '" was rejected (' + setupErr_(e) + ').');
+    }
+  });
 }
 
 /** One-page GET /notes to prove the Granola key works. */

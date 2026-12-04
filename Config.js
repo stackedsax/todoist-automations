@@ -3,7 +3,7 @@
  *
  * Script Properties (see docs/DESIGN.md "Script Properties"):
  *   Required: TODOIST_API_TOKEN, ANTHROPIC_API_KEY, CLAUDE_MODEL, GRANOLA_API_KEY
- *   Optional: FIREFLIES_API_KEY, SLACK_WORKSPACES, ROUTING, IDENTITY, BACKFILL_DAYS,
+ *   Optional: FIREFLIES_API_KEY, FIREFLIES_API_KEYS, SLACK_WORKSPACES, ROUTING, IDENTITY, BACKFILL_DAYS,
  *             DIRECT_CONFIDENCE, STATE_SHEET_ID, TRIAGE_URL, SLACK_TODO_EMOJI
  *
  * JSON overrides (ROUTING, IDENTITY) are deep-merged over the defaults:
@@ -112,6 +112,30 @@ const Config = {
   slackWorkspaces() {
     const ws = Config.json('SLACK_WORKSPACES', []);
     return Array.isArray(ws) ? ws : [];
+  },
+
+  /**
+   * Fireflies accounts, each {name, key}: FIREFLIES_API_KEY (one account named "default") plus
+   * FIREFLIES_API_KEYS (JSON array of keys or of {name, key} objects; an unnamed entry is
+   * "account N" by position). Blank and duplicate keys are dropped. [] when neither is set.
+   */
+  firefliesAccounts() {
+    const out = [];
+    const seen = {};
+    const add = function (name, key) {
+      const k = key === null || key === undefined ? '' : String(key).trim();
+      if (!k || seen[k]) return;
+      seen[k] = true;
+      const n = String(name || '').trim();
+      out.push({ name: n || ('account ' + (out.length + 1)), key: k });
+    };
+    add('default', Config.get('FIREFLIES_API_KEY'));
+    const list = Config.json('FIREFLIES_API_KEYS', []);
+    (Array.isArray(list) ? list : []).forEach(function (a) {
+      if (a && typeof a === 'object') add(a.name, a.key || a.token);
+      else add(null, a);
+    });
+    return out;
   },
 
   /** True if `email` is one of identity.myEmails (case-insensitive). */

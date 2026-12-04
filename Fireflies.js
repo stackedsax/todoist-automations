@@ -1,6 +1,9 @@
 /**
  * Fireflies — Fireflies.ai GraphQL client that returns normalised Meeting objects
- * (docs/DESIGN.md "Meeting"). Backup source to Granola; only used when FIREFLIES_API_KEY is set.
+ * (docs/DESIGN.md "Meeting"). Backup source to Granola; only used when at least one Fireflies
+ * account is configured (FIREFLIES_API_KEY and/or FIREFLIES_API_KEYS, see Config.firefliesAccounts).
+ * Every account is listed; a meeting recorded by two accounts comes back twice (different ids,
+ * same `source`, different `account`) and Dedupe.mergeMeetings merges the pair.
  * Replaces the old recap-email parser entirely.
  *
  * API reference: https://docs.fireflies.ai/ (GraphQL endpoint https://api.fireflies.ai/graphql,
@@ -43,23 +46,37 @@ const Fireflies = {
   LIST_OVERRUN_PAGES: 3,
   USER_CACHE_KEY: 'fireflies.ownerUserId',
   USER_CACHE_SECONDS: 21600,
-  ownerId_: undefined,
+  /** Owner user_id per API key (memory cache for this execution). */
+  ownerIds_: {},
 
   LIST_FIELDS_: 'id title date duration organizer_email participants ' +
     'meeting_attendees { displayName email name } summary { overview action_items } transcript_url',
 
-  /** True when FIREFLIES_API_KEY is configured. */
+  /** Configured accounts [{name, key}] (Config.firefliesAccounts). */
+  accounts() {
+    return Config.firefliesAccounts();
+  },
+
+  /** True when at least one Fireflies account is configured. */
   enabled() {
-    return !!Config.get('FIREFLIES_API_KEY');
+    return Fireflies.accounts().length > 0;
+  },
+
+  /** `key` itself, else the first account's key, else the Missing Script Property error. */
+  key_(key) {
+    if (key) return key;
+    const a = Fireflies.accounts();
+    return a.length ? a[0].key : Config.require('FIREFLIES_API_KEY');
   },
 
   /**
-   * POST a GraphQL query; returns `data`. Throws on HTTP errors (via Http) or GraphQL `errors`.
+   * POST a GraphQL query as `key` (default: the first account); returns `data`.
+   * Throws on HTTP errors (via Http) or GraphQL `errors`.
    */
-  graphql(query, variables) {
+  graphql(query, variables, key) {
     const res = Http.fetchJson(Fireflies.URL, {
       method: 'post',
-      headers: { Authorization: 'Bearer ' + Config.require('FIREFLIES_API_KEY') },
+      headers: { Authorization: 'Bearer ' + Fireflies.key_(key) },
       payload: { query: query, variables: variables || {} }
     }) || {};
     if (res.errors && res.errors.length) {
@@ -73,28 +90,36 @@ const Fireflies = {
   },
 
   /**
-   * The API key owner's Fireflies user_id (memory + CacheService 6h), or null when the `user`
-   * query fails (the client-side email guard still applies then).
+   * The owner user_id of the account behind `key` (default: the first account), cached in memory
+   * and CacheService (6h, one entry per key), or null when the `user` query fails (the
+   * client-side email guard still applies then).
    */
-  ownerUserId() {
-    if (Fireflies.ownerId_ !== undefined) return Fireflies.ownerId_;
+  ownerUserId(key) {
+    const k = Fireflies.key_(key);
+    if (Fireflies.ownerIds_[k] !== undefined) return Fireflies.ownerIds_[k];
     let cache = null;
     try { cache = CacheService.getScriptCache(); } catch (e) { cache = null; }
-    const hit = cache ? cache.get(Fireflies.USER_CACHE_KEY) : null;
-    if (hit) { Fireflies.ownerId_ = hit; return hit; }
+    const cacheKey = Fireflies.cacheKey_(k);
+    const hit = cache ? cache.get(cacheKey) : null;
+    if (hit) { Fireflies.ownerIds_[k] = hit; return hit; }
     let id = null;
     try {
-      const u = Fireflies.graphql('query User { user { user_id email name } }', {}).user;
+      const u = Fireflies.graphql('query User { user { user_id email name } }', {}, k).user;
       id = u && u.user_id ? String(u.user_id) : null;
     } catch (e) {
       console.log('[Fireflies] owner lookup failed; listing without user_id: ' + (e && e.message));
       id = null;
     }
-    Fireflies.ownerId_ = id;
+    Fireflies.ownerIds_[k] = id;
     if (id && cache) {
-      try { cache.put(Fireflies.USER_CACHE_KEY, id, Fireflies.USER_CACHE_SECONDS); } catch (e) { /* best effort */ }
+      try { cache.put(cacheKey, id, Fireflies.USER_CACHE_SECONDS); } catch (e) { /* best effort */ }
     }
     return id;
+  },
+
+  /** CacheService key for an API key's owner id (the key itself is never stored). */
+  cacheKey_(key) {
+    return Fireflies.USER_CACHE_KEY + '.' + Util.hash(key, 12);
   },
 
   /**
@@ -102,7 +127,8 @@ const Fireflies = {
    * key owner's meetings (user_id). The returned array carries `complete`: false when paging was
    * cut (deadline overrun or maxPages) and more meetings may exist.
    * @param {{fromDate?: (Date|string), toDate?: (Date|string), limit?: number, maxPages?: number,
-   *          userId?: (string|null), deadline?: {expired: function(): boolean}}} [opts]
+   *          userId?: (string|null), key?: string, deadline?: {expired: function(): boolean}}} [opts]
+   *   key: the account's API key (default: the first account).
    *   userId: override the owner filter (null = no server-side filter).
    *   deadline: once expired, at most LIST_OVERRUN_PAGES more pages are fetched.
    */
@@ -110,7 +136,8 @@ const Fireflies = {
     const o = opts || {};
     const limit = Math.min(Fireflies.PAGE_SIZE, o.limit || Fireflies.PAGE_SIZE);
     const maxPages = o.maxPages || Fireflies.MAX_PAGES;
-    const userId = o.userId !== undefined ? o.userId : Fireflies.ownerUserId();
+    const key = Fireflies.key_(o.key);
+    const userId = o.userId !== undefined ? o.userId : Fireflies.ownerUserId(key);
     const q = 'query Transcripts($fromDate: DateTime, $toDate: DateTime, $limit: Int, $skip: Int, $userId: String) {' +
       ' transcripts(fromDate: $fromDate, toDate: $toDate, limit: $limit, skip: $skip, user_id: $userId) { ' +
       Fireflies.LIST_FIELDS_ + ' } }';
@@ -126,7 +153,7 @@ const Fireflies = {
       if (from) vars.fromDate = from;
       if (to) vars.toDate = to;
       if (userId) vars.userId = userId;
-      const list = Fireflies.graphql(q, vars).transcripts || [];
+      const list = Fireflies.graphql(q, vars, key).transcripts || [];
       list.forEach(function (t) {
         if (!t || !t.id || seen[t.id]) return;
         seen[t.id] = true;
@@ -154,17 +181,35 @@ const Fireflies = {
     return parsed.some(function (e) { return Config.isMyEmail(e); });
   },
 
-  /** One raw transcript including sentences, or null if Fireflies returns none. */
-  getTranscript(id) {
+  /**
+   * One raw transcript including sentences, or null if Fireflies returns none. With `key` the
+   * query goes to that account; without it every account is tried in order.
+   */
+  getTranscript(id, key) {
     const q = 'query Transcript($id: String!) { transcript(id: $id) { ' + Fireflies.LIST_FIELDS_ +
       ' sentences { speaker_name text start_time } } }';
-    return Fireflies.graphql(q, { id: String(id) }).transcript || null;
+    if (key) return Fireflies.graphql(q, { id: String(id) }, key).transcript || null;
+    const accounts = Fireflies.accounts();
+    if (!accounts.length) return Fireflies.graphql(q, { id: String(id) }).transcript || null;
+    for (let i = 0; i < accounts.length; i++) {
+      const raw = Fireflies.graphql(q, { id: String(id) }, accounts[i].key).transcript;
+      if (raw) return raw;
+    }
+    return null;
   },
 
-  /** One transcript as a Meeting (with transcript), or null. */
+  /** One transcript as a Meeting (with transcript), or null; every account is tried in order. */
   get(id) {
-    const raw = Fireflies.getTranscript(id);
-    return raw ? Fireflies.toMeeting(raw) : null;
+    const accounts = Fireflies.accounts();
+    if (!accounts.length) {
+      const raw = Fireflies.getTranscript(id);
+      return raw ? Fireflies.toMeeting(raw) : null;
+    }
+    for (let i = 0; i < accounts.length; i++) {
+      const raw = Fireflies.getTranscript(id, accounts[i].key);
+      if (raw) return Fireflies.toMeeting(raw, accounts[i].name);
+    }
+    return null;
   },
 
   /**
@@ -193,22 +238,27 @@ const Fireflies = {
   listSince(fromDate, opts) {
     const o = opts || {};
     const withTranscripts = o.transcripts !== false;
-    const raws = Fireflies.listTranscripts({ fromDate: fromDate, toDate: o.toDate, deadline: o.deadline });
-    if (raws.complete === false && o.deadline && o.deadline.expired()) {
-      const err = new Error('Fireflies listing incomplete at deadline (' + raws.length + ' listed); will retry');
-      err.name = 'FirefliesIncompleteError';
-      throw err;
-    }
+    const accounts = Fireflies.accounts();
+    if (!accounts.length) Fireflies.key_(); // throws the Missing Script Property error
     const nowMs = Util.now().getTime();
-    const candidates = raws.filter(function (raw) {
-      if (o.skipIds && o.skipIds(String(raw.id))) return false;
-      if (!o.includeUnsummarised && !Fireflies.hasSummary_(raw)) return false;
-      if (!Fireflies.isMine_(raw)) {
-        console.log('[Fireflies] skipping ' + raw.id + ': none of my emails among its participants');
-        return false;
+    const candidates = [];
+    accounts.forEach(function (acct) {
+      const raws = Fireflies.listTranscripts({ fromDate: fromDate, toDate: o.toDate, deadline: o.deadline, key: acct.key });
+      if (raws.complete === false && o.deadline && o.deadline.expired()) {
+        const err = new Error('Fireflies listing incomplete at deadline (' + acct.name + ': ' + raws.length + ' listed); will retry');
+        err.name = 'FirefliesIncompleteError';
+        throw err;
       }
-      return true;
-    }).map(function (raw) { return { raw: raw, start: Fireflies.date_(raw.date) }; });
+      raws.forEach(function (raw) {
+        if (o.skipIds && o.skipIds(String(raw.id))) return;
+        if (!o.includeUnsummarised && !Fireflies.hasSummary_(raw)) return;
+        if (!Fireflies.isMine_(raw)) {
+          console.log('[Fireflies] skipping ' + raw.id + ' (' + acct.name + '): none of my emails among its participants');
+          return;
+        }
+        candidates.push({ raw: raw, start: Fireflies.date_(raw.date), account: acct });
+      });
+    });
     candidates.sort(function (a, b) {
       return (a.start ? a.start.getTime() : 0) - (b.start ? b.start.getTime() : 0);
     });
@@ -216,19 +266,20 @@ const Fireflies = {
     let cut = false;
     candidates.forEach(function (c) {
       const raw = c.raw;
-      if (!withTranscripts) { out.push(Fireflies.toMeeting(raw)); return; }
+      const name = c.account.name;
+      if (!withTranscripts) { out.push(Fireflies.toMeeting(raw, name)); return; }
       let skip = null;
       if (o.transcriptGraceMs && c.start && nowMs - c.start.getTime() < o.transcriptGraceMs) skip = 'grace';
       else if (o.needTranscript && o.needTranscript(String(raw.id), c.start) === false) skip = 'caller';
       if (skip) {
-        const m = Fireflies.toMeeting(raw);
+        const m = Fireflies.toMeeting(raw, name);
         m.transcriptDeferred = skip;
         out.push(m);
         return;
       }
       if (!cut && o.deadline && o.deadline.expired()) cut = true;
       if (cut) {
-        const m = Fireflies.toMeeting(raw);
+        const m = Fireflies.toMeeting(raw, name);
         m.deferred = true;
         m.transcriptDeferred = 'deadline';
         out.push(m);
@@ -236,19 +287,19 @@ const Fireflies = {
       }
       let full = raw;
       try {
-        full = Fireflies.getTranscript(raw.id) || raw;
+        full = Fireflies.getTranscript(raw.id, c.account.key) || raw;
       } catch (e) {
         console.log('[Fireflies] transcript ' + raw.id + ' failed: ' + (e && e.message));
         full = raw;
       }
-      out.push(Fireflies.toMeeting(full));
+      out.push(Fireflies.toMeeting(full, name));
     });
     out.sort(function (a, b) { return a.start.getTime() - b.start.getTime(); });
     return out;
   },
 
-  /** Raw Fireflies transcript -> Meeting. */
-  toMeeting(raw) {
+  /** Raw Fireflies transcript -> Meeting; `account` is the configured account name it came from. */
+  toMeeting(raw, account) {
     const start = Fireflies.date_(raw.date) || Util.now();
     const minutes = Number(raw.duration);
     const end = isFinite(minutes) && minutes > 0 ? new Date(start.getTime() + Math.round(minutes * 60000)) : null;
@@ -257,6 +308,7 @@ const Fireflies = {
     return {
       key: 'fireflies:' + raw.id,
       source: 'fireflies',
+      account: account || null,
       sourceId: String(raw.id),
       title: String(raw.title || 'Untitled meeting').trim(),
       start: start,

@@ -85,6 +85,20 @@ describe('Dedupe.mergeMeetings', () => {
     expect(out[0].mergedKeys).toEqual(['granola:not_abc']);
   });
 
+  test('two Fireflies accounts recording the same meeting merge; the same account never does', () => {
+    const ctx = setup();
+    const isc = fireflies({ account: 'ISC' });
+    const gr = fireflies({ key: 'fireflies:02FF', sourceId: '02FF', account: 'GR', url: 'https://app.fireflies.ai/view/02FF' });
+    const merged = ctx.Dedupe.mergeMeetings([isc, gr]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].mergedKeys).toEqual(['fireflies:01FF', 'fireflies:02FF']);
+    expect(ctx.Dedupe.mergeMeetings([isc, fireflies({ key: 'fireflies:02FF', sourceId: '02FF', account: 'ISC' })])).toHaveLength(2);
+    const all = ctx.Dedupe.mergeMeetings([isc, gr, granola()]);
+    expect(all).toHaveLength(1);
+    expect(all[0].key).toBe('granola:not_abc');
+    expect(all[0].mergedKeys).toEqual(['granola:not_abc', 'fireflies:01FF', 'fireflies:02FF']);
+  });
+
   test('two notes from the same source never merge', () => {
     const ctx = setup();
     const out = ctx.Dedupe.mergeMeetings([granola(), granola({ key: 'granola:not_def', sourceId: 'not_def' })]);

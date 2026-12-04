@@ -814,7 +814,7 @@ const Meetings = {
   },
 
   firefliesEnabled_() {
-    return !!Config.get('FIREFLIES_API_KEY');
+    return Config.firefliesAccounts().length > 0;
   },
 
   granolaConfigured_() {
