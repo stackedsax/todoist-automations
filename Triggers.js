@@ -34,7 +34,7 @@ const REQUIRED_PROPS_ = ['TODOIST_API_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_MODEL
 const PROP_HELP_ = {
   TODOIST_API_TOKEN: 'Todoist > Settings > Integrations > Developer > API token',
   ANTHROPIC_API_KEY: 'console.anthropic.com > Settings > API keys',
-  CLAUDE_MODEL: 'an Anthropic model id, e.g. claude-sonnet-4-5',
+  CLAUDE_MODEL: 'an Anthropic model id, e.g. claude-opus-5-5',
   GRANOLA_API_KEY: 'Granola desktop app > Settings > Connectors > API keys'
 };
 

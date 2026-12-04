@@ -25,7 +25,7 @@ Branch: `overhaul/meeting-triage` (PR #14 → master). Contract: `docs/DESIGN.md
 4. Merge: master's branch protection requires one approving review plus status contexts named exactly `Test and Lint` and `Analyze`. The CI matrix reports `Test and Lint (18.x)` / `(20.x)` and the CodeQL workflow is disabled for inactivity, so those contexts never turn green. Either re-enable CodeQL and fix the required-context names, or merge as admin (`enforce_admins` is off).
 
 ## Deploy (Alex)
-Script Properties: TODOIST_API_TOKEN, ANTHROPIC_API_KEY, CLAUDE_MODEL=claude-sonnet-5, GRANOLA_API_KEY, FIREFLIES_API_KEY, SLACK_WORKSPACES. Then per README: `clasp push`, deploy web app, `checkSetup`, `runBackfill`, `installTriggers`, disable the old laptop Node job.
+Script Properties: TODOIST_API_TOKEN, ANTHROPIC_API_KEY, CLAUDE_MODEL=claude-opus-5-5, GRANOLA_API_KEY, FIREFLIES_API_KEY, SLACK_WORKSPACES. Then per README: `clasp push`, deploy web app, `checkSetup`, `runBackfill`, `installTriggers`, disable the old laptop Node job.
 
 `.clasp.json` targets the existing "Starred Emails to Todoist" script (id `1munRy…`); `.clasp.json.backup` points elsewhere and is not the target. clasp 3.1.1 is logged in with push + webapp.deploy scopes, so `clasp push` / `clasp deploy` work from the Mac shell. `clasp run-function` does **not** work (no standard GCP project linked), so `checkSetup`, `runBackfill` and `installTriggers` are run from the Apps Script editor.
 

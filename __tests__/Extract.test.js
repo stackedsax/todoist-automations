@@ -83,7 +83,6 @@ describe('Extract.meeting prompt', () => {
     expect(sys).toMatch(/owed.*|delivers? something TO Alex|deliver something TO Alex/);
     expect(sys).toMatch(/Other people's work that Alex does not need back is NOT waiting/);
     expect(sys).toMatch(/copy EXACTLY one section name listed in the catalogue/);
-    expect(req.temperature).toBe(0);
     expect(req.schema.type).toBe('object');
     const props = req.schema.properties.items.items.properties;
     expect(Object.keys(props)).toEqual(expect.arrayContaining(['title', 'kind', 'owner', 'ownerName', 'category', 'quote', 'why', 'due', 'resurface', 'confidence', 'project', 'section', 'timestampSec']));

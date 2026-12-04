@@ -46,15 +46,16 @@ describe('Claude.json', () => {
     expect(ctx.Claude.lastUsage).toEqual({ input_tokens: 100, output_tokens: 20 });
   });
 
-  test('defaults max_tokens, uses the emit instruction alone when no system prompt, supports model/temperature override', () => {
+  test('defaults max_tokens, uses the emit instruction alone when no system prompt, supports model override and never sends sampling params', () => {
     const ctx = setup();
     ctx.__mocks.UrlFetchApp.__on('POST', URL, toolResponse({ items: [] }));
-    ctx.Claude.json({ user: 'u', schema: SCHEMA, model: 'other', temperature: 0 });
+    ctx.Claude.json({ user: 'u', schema: SCHEMA, model: 'other' });
     const body = ctx.__mocks.UrlFetchApp.__calls[0].json;
     expect(body.max_tokens).toBe(4096);
     expect(body.system).toBe(ctx.Claude.EMIT_INSTRUCTION);
     expect(body.model).toBe('other');
-    expect(body.temperature).toBe(0);
+    expect(body.temperature).toBeUndefined();
+    expect(body.top_p).toBeUndefined();
   });
 
   test('picks the emit tool_use block among other content', () => {

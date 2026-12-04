@@ -99,7 +99,7 @@ const Extract = {
     const system = Extract.systemPrompt('meeting', { feedback: Extract.dismissals_(o.feedback) });
     const user = Extract.meetingPrompt_(meeting, catalogue, o);
     const out = Claude.json({
-      system: system, user: user, schema: Extract.itemsSchema(false, true), maxTokens: 4096, temperature: 0,
+      system: system, user: user, schema: Extract.itemsSchema(false, true), maxTokens: 4096,
       description: 'Return Alex Scammon\'s action items from this meeting (possibly none).'
     });
     return Extract.postProcess(out, { source: 'meeting', catalogue: catalogue, today: o.today });
@@ -121,7 +121,7 @@ const Extract = {
     const out = Claude.json({
       system: Extract.systemPrompt('email', { feedback: Extract.dismissals_(o.feedback) }),
       user: Extract.emailPrompt_(refs, catalogue, o),
-      schema: Extract.itemsSchema(true, false), maxTokens: 4096, temperature: 0,
+      schema: Extract.itemsSchema(true, false), maxTokens: 4096,
       description: 'Return Alex Scammon\'s action items from these email threads (possibly none).'
     });
     const refMap = {};
@@ -145,7 +145,7 @@ const Extract = {
     const out = Claude.json({
       system: Extract.systemPrompt('slack', { feedback: Extract.dismissals_(o.feedback) }),
       user: Extract.slackPrompt_(refs, catalogue, o),
-      schema: Extract.itemsSchema(true, false), maxTokens: 4096, temperature: 0,
+      schema: Extract.itemsSchema(true, false), maxTokens: 4096,
       description: 'Return Alex Scammon\'s action items from these Slack messages (possibly none).'
     });
     const refMap = {};
@@ -174,7 +174,7 @@ const Extract = {
     const raw = Claude.json({
       system: Extract.resolutionSystem_(),
       user: Extract.resolutionPrompt_(item || {}, refs, o),
-      schema: Extract.RESOLUTION_SCHEMA, maxTokens: 1024, temperature: 0,
+      schema: Extract.RESOLUTION_SCHEMA, maxTokens: 1024,
       description: 'Judge whether the waiting item has been resolved.'
     }) || {};
     const conf = Extract.CONFIDENCE.indexOf(raw.confidence) >= 0 ? raw.confidence : 'low';

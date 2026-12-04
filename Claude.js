@@ -29,7 +29,7 @@ const Claude = {
   /**
    * Call Claude and return the `emit` tool input (an object matching `schema`).
    * @param {{system?: string, user: string, schema: Object, maxTokens?: number, model?: string,
-   *          temperature?: number, description?: string}} req
+   *          description?: string}} req
    *   schema must be a JSON Schema with type "object" (tool input_schema requirement).
    * @return {Object}
    */
@@ -48,7 +48,6 @@ const Claude = {
       tool_choice: { type: 'auto', disable_parallel_tool_use: true }
     };
     body.system = req.system ? req.system + '\n\n' + Claude.EMIT_INSTRUCTION : Claude.EMIT_INSTRUCTION;
-    if (typeof req.temperature === 'number') body.temperature = req.temperature;
 
     const res = Http.fetchJson(Claude.URL, {
       method: 'post',

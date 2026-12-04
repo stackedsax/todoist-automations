@@ -37,7 +37,7 @@ const Config = {
   HELP_: {
     TODOIST_API_TOKEN: 'Todoist > Settings > Integrations > Developer > API token',
     ANTHROPIC_API_KEY: 'console.anthropic.com > API keys',
-    CLAUDE_MODEL: 'an Anthropic model id, e.g. claude-sonnet-4-5',
+    CLAUDE_MODEL: 'an Anthropic model id, e.g. claude-opus-5-5',
     GRANOLA_API_KEY: 'Granola > Settings > API'
   },
 

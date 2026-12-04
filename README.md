@@ -78,7 +78,7 @@ Open the Apps Script editor. Go to **Project Settings** (gear icon) › **Script
 | `TODOIST_API_TOKEN` | yes | Todoist › Settings › Integrations › Developer › API token |
 | `GRANOLA_API_KEY` | yes | Granola **desktop app** › Settings › Connectors › API keys › create key (see below) |
 | `ANTHROPIC_API_KEY` | yes | https://console.anthropic.com › Settings › API keys |
-| `CLAUDE_MODEL` | yes | A current Anthropic model id, e.g. `claude-sonnet-4-5`. `checkSetup` checks that it exists |
+| `CLAUDE_MODEL` | yes | A current Anthropic model id, e.g. `claude-opus-5-5`. `checkSetup` checks that it exists |
 | `FIREFLIES_API_KEY` | no | Fireflies › Settings › Developer settings › API key. Makes Fireflies a backup source |
 | `SLACK_WORKSPACES` | no | JSON array, see [Slack](#3-slack-optional) |
 | `SLACK_TODO_EMOJI` | no | Reaction name that means "make this a task" (default `todo`) |
@@ -95,7 +95,7 @@ Open the Apps Script editor. Go to **Project Settings** (gear icon) › **Script
 
 The public API (`https://public-api.granola.ai/v1`) only returns notes that already have a generated summary. Meetings with no summary yet show up in the daily summary-check task.
 
-**Anthropic.** Make an API key in the Anthropic Console, then set `CLAUDE_MODEL` to a model id you have access to. Every extraction call asks the model to answer through a single `emit` tool, so the model must support tool use. All current models do, including Claude Fable 5.1 (which rejects *forced* tool use, so the code does not force it).
+**Anthropic.** Make an API key in the Anthropic Console, then set `CLAUDE_MODEL` to a model id you have access to. Every extraction call asks the model to answer through a single `emit` tool, so the model must support tool use. All current models do, including Claude Fable 5.1 (which rejects *forced* tool use, so the code does not force it). The code sends no `temperature` or other sampling parameters: Claude Opus 5.5 and Sonnet 5.5 reject them with HTTP 400.
 
 ### 3. Slack (optional)
 
