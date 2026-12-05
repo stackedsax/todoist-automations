@@ -1,5 +1,6 @@
 /**
- * Triggers.js — installTriggers, uninstallAllTriggers, checkSetup (docs/DESIGN.md "Trigger entrypoints").
+ * Setup.js — checkSetup, installTriggers, uninstallAllTriggers: the three functions you run by hand
+ * from the Apps Script editor (docs/DESIGN.md "Trigger entrypoints"). Open this file first when setting up.
  *
  * Run these by hand from the Apps Script editor (select the function, press Run):
  *   checkSetup()          reports missing Script Properties, Slack workspaces, Todoist projects/sections,
@@ -338,10 +339,13 @@ function setupCheckLater_(r, ws, name) {
   const more = !!(j.response_metadata && j.response_metadata.next_cursor);
   const days = Later.baselineDays();
   const cutoff = Util.addDays(Util.now(), -days).getTime() / 1000;
-  const old = msgs.filter(function (it) { return (Number(it.date_create) || 0) < cutoff; }).length;
+  const dated = msgs.filter(function (it) { return Number(it.date_create) > 0; });
+  const old = dated.filter(function (it) { return Number(it.date_create) < cutoff; }).length;
+  const undated = msgs.length - dated.length;
   const first = !Store.kvGet('later.' + ws.name + '.items', null);
   r.info.push('Slack ' + name + ': Later mirror on; ' + msgs.length + (more ? '+' : '') + ' saved message(s)' +
-    (first && old ? '; ' + old + ' saved more than ' + days + ' days ago will be left alone on the first run (LATER_BASELINE_DAYS)' : '') + '.');
+    (first && old ? '; ' + old + ' saved more than ' + days + ' days ago will be left alone on the first run (LATER_BASELINE_DAYS)' : '') +
+    (undated ? '; ' + undated + ' with no save date (the message date is used instead)' : '') + '.');
 }
 
 /** Projects + sections presence, Waiting project and labels. */

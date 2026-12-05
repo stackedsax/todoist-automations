@@ -44,7 +44,7 @@ This is the contract every module is built against. If code and this doc disagre
 | `Triage.js` | `Triage` + `doGet` + server fns | Web app backend |
 | `TriageUI.html` | — | Web app front end (HtmlService), ported from the prototype |
 | `Code.js` | (existing) | Starred Gmail → Todoist. Keep behaviour; fix robustness (see below) |
-| `Triggers.js` | entrypoints | `installTriggers`, `uninstallAllTriggers`, `checkSetup` |
+| `Setup.js` | entrypoints | `checkSetup`, `installTriggers`, `uninstallAllTriggers` (run by hand from the editor) |
 | `appsscript.json` | — | Manifest: scopes, webapp, timezone |
 
 Tests live in `__tests__/`. Shared harness: `__tests__/helpers/gas.js` exports `loadGas(fileList)` which evals the named root files into one shared context with mocks from `__tests__/helpers/mocks.js` (UrlFetchApp, PropertiesService, CacheService, LockService, SpreadsheetApp, CalendarApp, GmailApp, HtmlService, ScriptApp, Session, Utilities). Mocks must be resettable per test. Each module has `__tests__/<Module>.test.js`.
