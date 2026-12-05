@@ -1,8 +1,8 @@
 # Todoist Automations
 
-[![CI](https://github.com/stackedsax/todoist-automations/workflows/CI/badge.svg)](https://github.com/stackedsax/todoist-automations/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/stackedsax/todoist-automations/workflows/CodeQL/badge.svg)](https://github.com/stackedsax/todoist-automations/actions/workflows/codeql.yml)
-[![Security Audit](https://github.com/stackedsax/todoist-automations/workflows/Security%20Audit/badge.svg)](https://github.com/stackedsax/todoist-automations/actions/workflows/dependency-audit.yml)
+[![CI](https://github.com/stackedsax/yesno-todoist/workflows/CI/badge.svg)](https://github.com/stackedsax/yesno-todoist/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/stackedsax/yesno-todoist/workflows/CodeQL/badge.svg)](https://github.com/stackedsax/yesno-todoist/actions/workflows/codeql.yml)
+[![Security Audit](https://github.com/stackedsax/yesno-todoist/workflows/Security%20Audit/badge.svg)](https://github.com/stackedsax/yesno-todoist/actions/workflows/dependency-audit.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 A Google Apps Script project that captures your todos from meetings, email and Slack, and puts them in Todoist. You get the right project and section, no duplicates, and a fast keyboard triage screen for anything it isn't sure about. Everything runs on Google's servers, so nothing depends on your laptop.
@@ -53,8 +53,8 @@ Trigger schedule (installed by `installTriggers`, script time zone America/Los_A
 ### 1. Clone, install, push
 
 ```bash
-git clone https://github.com/stackedsax/todoist-automations.git
-cd todoist-automations
+git clone https://github.com/stackedsax/yesno-todoist.git
+cd yesno-todoist
 npm install
 ```
 
