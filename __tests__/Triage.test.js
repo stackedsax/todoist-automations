@@ -881,12 +881,19 @@ describe('TriageUI.html', () => {
     expect(html).not.toMatch(/Jon Stumpf|Vaish/);
   });
 
-  test('exact keymap: j k x s 1-4 v w e u o Enter z Esc ? f, and no "a" key', () => {
-    ['j', 'k', 'x', 's', 'v', 'w', 'e', 'u', 'o', 'Enter', 'z', '?', 'f', '1', '2', '3', '4']
+  test('exact keymap: j k h l x a 1-4 s w d u o e Enter z Esc ? f, and no v key', () => {
+    ['j', 'k', 'h', 'l', '[', ']', 'x', 'a', 's', 'w', 'd', 'u', 'o', 'e', 'Enter', 'z', '?', 'f', '1', '2', '3', '4']
       .forEach(k => expect(script).toContain('k==="' + k + '"'));
     expect(script).toContain('e.key==="Escape"');
-    expect(script).not.toMatch(/k===["']a["']/);
-    expect(script).not.toMatch(/key===["']a["']/);
+    expect(script).not.toMatch(/k===["']v["']/);
+    // Mnemonic mapping: a=accept, s=section picker, d=dismiss, e=edit; Enter still edits.
+    expect(script).toContain('k==="a"){handled();act("accept")}');
+    expect(script).toContain('k==="s"){handled();act("move")}');
+    expect(script).toContain('k==="d"){handled();act("dismiss")}');
+    expect(script).toContain('k==="e"){handled();act("edit")}');
+    expect(script).toContain('function stepTab(d)');
+    // Clicked tabs and buttons give up focus so Enter edits rather than re-clicking them.
+    expect(script).toContain('cursor=0;b.blur();render()');
   });
 
   test('both themes via prefers-color-scheme tokens; phone layout', () => {

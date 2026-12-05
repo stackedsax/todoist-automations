@@ -171,15 +171,16 @@ Open the `/exec` URL. It shows pending suggestions with their source, the quote 
 | Key | Action |
 |---|---|
 | `j` / `k` | move down / up |
+| `h` / `l` | previous / next tab (also `[` `]` and the arrow keys) |
 | `x` | select (multi-select for bulk actions) |
-| `s` | accept (create the task, or comment on the duplicate) |
+| `a` | accept (create the task, or comment on the duplicate) |
 | `1` `2` `3` `4` | set project GR / ISC / Me / SG |
-| `v` | project/section picker |
+| `s` | project/section picker |
 | `w` | send to Waiting on others |
-| `e` | dismiss |
+| `d` | dismiss |
 | `u` | toggle "not a duplicate" |
 | `o` | open the source (Granola, Fireflies, Gmail, Slack) |
-| `Enter` | edit title/details |
+| `e` or `Enter` | edit title/details |
 | `z` | undo the last action on the item |
 | `Esc` | clear selection / close overlays |
 | `?` | help |
@@ -239,7 +240,7 @@ Common issues:
   - For `runMeetings` and `runSlack` this is harmless: they run again 10 minutes later and pick up the work.
   - For the daily jobs (`runInboxSweep`, `runWaiting`, `runSummaryCheck`, `runTriageDigest`) a skip means that job doesn't run until the same time tomorrow. If the `runs` tab has no row for one of them today, run it by hand from the editor.
 - **A meeting produced nothing**: Granola only returns notes that have a generated summary. Open the note in Granola and let the summary finish, or check the daily *Open N Granola notes without summaries* task. The next `runMeetings` picks it up.
-- **Task landed in the wrong project**: re-route it in triage (`1`-`4`/`v`); that's recorded as feedback. For a systematic fix, add the domain or calendar to `ROUTING`.
+- **Task landed in the wrong project**: re-route it in triage (`1`-`4`/`s`); that's recorded as feedback. For a systematic fix, add the domain or calendar to `ROUTING`.
 - **Section ignored**: sections are never created automatically. Create it in Todoist, then run `checkSetup`: it re-reads every project's section list and refreshes the shared cache, so the scheduled jobs use the new section from their next run. Without that, the cached list can be up to 6 hours old.
 - **Slack `invalid_auth` / `missing_scope`**: reinstall the Slack app after adding the user scopes, then update the token in `SLACK_WORKSPACES`.
 - **Starred email not turning into a task**: the message stays starred when task creation fails. Look for `[createTaskFromStarred] message … failed` in Executions.
