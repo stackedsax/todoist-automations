@@ -237,6 +237,7 @@ Attendees: <names, max 8>
 - Passive: `search.messages` for `to:me` / `<@UID>` mentions and DMs (`is:dm`) since cursor → `Extract.slack(msgs)` → queue.
 - `Slack.search(query, sinceDate)` exported for Waiting evidence.
 - Emoji name configurable (`SLACK_TODO_EMOJI`, default `todo`).
+- Later mirror (`Later.js`, runs per workspace at the end of each `runSlack` pass; scopes `stars:read`, `stars:write`): `stars.list` → every saved message not yet in kv `later.<ws>.items` → **create task directly** via the same path as reactions (key `slack-later:<ws>:<channel>:<ts>`, note "saved to Later"), oldest save first, ≤ 20 per run. Then `Todoist.completedTasks(14)` → completed tasks with a `slack-later:` key whose message is still saved → `stars.remove`. Then mapped messages no longer listed (only when the listing was complete) → `Todoist.closeTask`. First run: saves older than `LATER_BASELINE_DAYS` (30) are mapped `{ignored: true}` and never touched. `missing_scope` turns the mirror off for that workspace for 6 h (kv `later.<ws>.offUntil`), noted once. Later's In progress / Completed states and due dates are not in the API, so the mirror is on list membership only.
 
 ## Checks
 

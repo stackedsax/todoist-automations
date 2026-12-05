@@ -7,6 +7,8 @@
  *  - Passive: mentions of Alex and DMs to him (search.messages) since the per-workspace cursor
  *    (kv slack.<ws>.oldest) -> Extract.slack -> triage queue (never direct).
  *    Ledger key slack:<ws>:<channel>:<ts>:scan, so a later :todo: reaction still creates a task.
+ *  - Later mirror (Later.js): messages saved to Slack's Later list <-> Todoist tasks, run per
+ *    workspace at the end of each runSlack pass.
  *  - Slack.search(query, sinceDate) for Waiting evidence.
  *
  * Slack Web API (user tokens xoxp-, sent as `Authorization: Bearer`; every method answers HTTP 200
@@ -200,6 +202,13 @@ const Slack = {
         wsStats.created = Slack.captureReactions_(ws, me, ctx);
         if (Slack.outOfTime_(deadline)) { stats.stoppedEarly = true; return; }
         wsStats.queued = Slack.capturePassive_(ws, me, ctx);
+        if (Slack.outOfTime_(deadline)) { stats.stoppedEarly = true; return; }
+        if (typeof Later !== 'undefined') {
+          const l = Later.run(ws, me, ctx);
+          wsStats.later = l;
+          const note = l.off || Later.summary(ws, l);
+          if (note) stats.notes.push(note);
+        }
       } catch (e) {
         stats.errors++;
         stats.notes.push(ws.name + ': ' + Util.truncate(Slack.errText_(e), 160));
@@ -290,7 +299,7 @@ const Slack = {
       if (Slack.outOfTime_(ctx.deadline)) { complete = false; ctx.stats.stoppedEarly = true; break; }
       const f = toCreate[i];
       try {
-        if (Slack.createTodoTask_(ws, me, f, suggestions[f.key] || null)) { created++; stats.created++; }
+        if (Slack.createTodoTask_(ws, me, f, suggestions[f.key] || null).created) { created++; stats.created++; }
       } catch (e) {
         Slack.recordError_(f.key, e, stats);
       }
@@ -393,7 +402,7 @@ const Slack = {
     try { existing = Todoist.findByMachineKey(key); } catch (e) { existing = null; }
     if (existing) {
       Store.ledgerPut({ key: key, outcome: 'tasks', taskIds: [String(existing.id)], note: 'task already existed' });
-      return false;
+      return { created: false, taskId: String(existing.id) };
     }
     const permalink = msg.permalink || Slack.permalink(ws, f.channel, msg.ts);
     const author = msg.user === me.userId ? 'Alex Scammon' : (Slack.userName(ws, msg.user) || msg.username || 'someone');
@@ -415,9 +424,9 @@ const Slack = {
     const resolved = Slack.resolveQueued_(key, taskId);
     Store.ledgerPut({
       key: key, outcome: 'tasks', taskIds: [taskId], queueIds: resolved,
-      note: ':' + Slack.emoji() + ': reaction' + (resolved.length ? '; resolved ' + resolved.length + ' queued suggestion(s)' : '')
+      note: (f.note || ':' + Slack.emoji() + ': reaction') + (resolved.length ? '; resolved ' + resolved.length + ' queued suggestion(s)' : '')
     });
-    return true;
+    return { created: true, taskId: taskId };
   },
 
   /** Pending queue items from the same message are settled by the explicit task. */

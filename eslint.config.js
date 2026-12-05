@@ -3,7 +3,7 @@ const js = require('@eslint/js');
 // Module globals (docs/DESIGN.md "Files and ownership"): each root file defines one of these.
 const MODULES = [
   'Config', 'Util', 'Http', 'Store', 'Todoist', 'Claude', 'Granola', 'Fireflies', 'CalendarLookup',
-  'Route', 'Dedupe', 'Extract', 'Meetings', 'Waiting', 'Inbox', 'Slack', 'Checks', 'Triage'
+  'Route', 'Dedupe', 'Extract', 'Meetings', 'Waiting', 'Inbox', 'Slack', 'Later', 'Checks', 'Triage'
 ];
 
 // Trigger entrypoints and web-app server functions (top-level function declarations).

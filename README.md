@@ -83,6 +83,7 @@ Open the Apps Script editor. Go to **Project Settings** (gear icon) › **Script
 | `FIREFLIES_API_KEYS` | no | More Fireflies accounts: JSON array `[{"name":"ISC","key":"…"},{"name":"GR","key":"…"}]` (plain key strings also work). Every account is queried; a meeting recorded by two accounts is merged. `checkSetup` verifies each key |
 | `SLACK_WORKSPACES` | no | JSON array, see [Slack](#3-slack-optional) |
 | `SLACK_TODO_EMOJI` | no | Reaction name that means "make this a task" (default `todo`) |
+| `LATER_BASELINE_DAYS` | optional | First Later-mirror run leaves messages saved more than this many days ago alone (default 30). |
 | `ROUTING` | no | JSON merged over the default routing (projects, calendars, domains, sectionHints, neverUseSections) |
 | `IDENTITY` | no | JSON merged over the default identity (myNames, notMe, myEmails, assistants) |
 | `BACKFILL_DAYS` | no | Days `runBackfill` covers (default `28`) |
@@ -105,7 +106,7 @@ Use one **user-token** app per workspace: ISC and GR-OSS. User tokens (`xoxp-…
 1. Go to https://api.slack.com/apps › **Create New App** › *From scratch*. Name it something like `Todoist capture` and pick the workspace.
 2. Open **OAuth & Permissions**. Under **User Token Scopes** (not Bot Token Scopes), add:
    `reactions:read`, `search:read`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `users:read`, `users:read.email`
-   (`chat:write` is not needed; nothing is ever posted.)
+   (`chat:write` is not needed; nothing is ever posted.) For the Later mirror (below) also add `stars:read` and `stars:write`.
 3. Click **Install to Workspace**. GR-OSS may need admin approval. Then copy the **User OAuth Token** (`xoxp-…`).
 4. Repeat for the other workspace.
 5. Set `SLACK_WORKSPACES`. `project` is the default Todoist project for `:todo:` captures from that workspace:
@@ -115,6 +116,8 @@ Use one **user-token** app per workspace: ISC and GR-OSS. User tokens (`xoxp-…
 ```
 
 `checkSetup` calls `auth.test` for each workspace and reports any missing scopes.
+
+**Later mirror.** Messages you save to Slack's **Later** list become Todoist tasks in the workspace's project within 10 minutes, and the two lists stay in step from then on: complete the task in Todoist and the message is removed from Later; remove it from Later and the task is closed. Slack's API sees Later as a flat list of saved messages (the legacy "stars" methods), so Later's own In progress / Completed states and due dates are not mirrored. On the first run, messages saved more than 30 days ago are left alone on both sides (`LATER_BASELINE_DAYS`). The mirror turns itself on when both apps have the `stars:read` and `stars:write` user scopes; until then `checkSetup` says so and everything else runs as before. Message focus mode in Slack (F6 to the message list, arrow to a message) has `S` for save to Later and `R` for react.
 
 **Make `:todo:` a one-click reaction.**
 1. If the workspace doesn't have a `:todo:` emoji yet, add a custom one: open the emoji picker › **Add Emoji**, and name it `todo`. If you pick a different name, set `SLACK_TODO_EMOJI` to it.

@@ -41,6 +41,8 @@ const PROP_HELP_ = {
 /** User-token scopes the Slack module needs (docs/DESIGN.md "Slack"). */
 const SLACK_SCOPES_ = ['reactions:read', 'search:read', 'channels:history', 'groups:history', 'im:history',
   'mpim:history', 'users:read', 'users:read.email'];
+/** Optional user scopes for the Later mirror (Later.js); missing ones are reported as info, not warnings. */
+const LATER_SCOPES_ = ['stars:read', 'stars:write'];
 
 /** Sections the routing and prompts expect (docs/DESIGN.md). Missing ones are warnings only. */
 const EXPECTED_SECTIONS_ = {
@@ -300,15 +302,46 @@ function setupCheckSlack_(r) {
     out.user = j.user || null;
     out.team = j.team || null;
     const header = res.headers && res.headers['x-oauth-scopes'];
+    let laterMissing = [];
     if (header) {
       const granted = String(header).split(',').map(function (s) { return s.trim(); });
       out.missingScopes = SLACK_SCOPES_.filter(function (s) { return granted.indexOf(s) < 0; });
       if (out.missingScopes.length) {
         r.warnings.push('Slack ' + name + ': token is missing scopes ' + out.missingScopes.join(', ') + ' (add them under User Token Scopes and reinstall the app).');
       }
+      laterMissing = LATER_SCOPES_.filter(function (s) { return granted.indexOf(s) < 0; });
     }
     r.info.push('Slack ' + name + ': OK as ' + (out.user || '?') + ' in ' + (out.team || '?') + ' -> project ' + (ws.project || '?') + '.');
+    if (laterMissing.length) {
+      r.info.push('Slack ' + name + ': Later mirror off until the user scopes ' + laterMissing.join(', ') + ' are added and the app reinstalled (optional).');
+    } else {
+      setupCheckLater_(r, ws, name);
+    }
   });
+}
+
+/** Later mirror: can stars.list be read, and how much is on the list. Info only; the mirror is optional. */
+function setupCheckLater_(r, ws, name) {
+  let res;
+  try {
+    res = Http.request('https://slack.com/api/stars.list', { method: 'get', headers: { Authorization: 'Bearer ' + ws.token }, query: { limit: 100 } });
+  } catch (e) {
+    r.info.push('Slack ' + name + ': could not read the Later list (' + setupErr_(e) + '); the Later mirror stays off until it can.');
+    return;
+  }
+  const j = (res && res.json) || {};
+  if (!j.ok) {
+    r.info.push('Slack ' + name + ': Later mirror off (' + (j.error || 'stars.list failed') + '). Add the stars:read and stars:write user scopes and reinstall the app to turn it on.');
+    return;
+  }
+  const msgs = (j.items || []).filter(function (it) { return it && it.type === 'message'; });
+  const more = !!(j.response_metadata && j.response_metadata.next_cursor);
+  const days = Later.baselineDays();
+  const cutoff = Util.addDays(Util.now(), -days).getTime() / 1000;
+  const old = msgs.filter(function (it) { return (Number(it.date_create) || 0) < cutoff; }).length;
+  const first = !Store.kvGet('later.' + ws.name + '.items', null);
+  r.info.push('Slack ' + name + ': Later mirror on; ' + msgs.length + (more ? '+' : '') + ' saved message(s)' +
+    (first && old ? '; ' + old + ' saved more than ' + days + ' days ago will be left alone on the first run (LATER_BASELINE_DAYS)' : '') + '.');
 }
 
 /** Projects + sections presence, Waiting project and labels. */
