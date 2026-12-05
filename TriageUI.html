@@ -149,7 +149,7 @@ a{color:var(--accent)}
   <span><kbd>h</kbd>/<kbd>l</kbd> tabs</span>
   <span><kbd>a</kbd> accept</span>
   <span><kbd>1</kbd>–<kbd>4</kbd> GR · ISC · Me · SG</span>
-  <span><kbd>s</kbd> project/section</span>
+  <span><kbd>s</kbd> section/project</span>
   <span><kbd>w</kbd> waiting on others</span>
   <span><kbd>d</kbd> dismiss</span>
   <span><kbd>u</kbd> not a duplicate</span>
@@ -346,7 +346,7 @@ function renderDetail(){
     '<div class="lbl">Why it\'s here</div><div class="why">'+esc(whyText(i))+dupLink+'</div>'+
     '<div class="btnrow">'+
       '<button class="act primary" type="button" data-a="accept"><kbd>a</kbd> Accept</button>'+
-      '<button class="act" type="button" data-a="move"><kbd>s</kbd> Project/section</button>'+
+      '<button class="act" type="button" data-a="move"><kbd>s</kbd> Section/project</button>'+
       '<button class="act" type="button" data-a="wait"><kbd>w</kbd> Waiting</button>'+
       '<button class="act" type="button" data-a="edit"><kbd>e</kbd> Edit</button>'+
       (i.dupTaskId?'<button class="act" type="button" data-a="undup"><kbd>u</kbd> '+(i.notDuplicate?"Mark as duplicate again":"Not a duplicate")+'</button>':"")+
@@ -587,7 +587,7 @@ function askOwner(t){
   inp.focus();
 }
 function openHelp(){
-  var rows=[["j / k","Next / previous suggestion"],["h / l","Previous / next tab (also [ ] and the arrow keys)"],["x","Select (actions apply to all selected)"],["a","Accept into the suggested project and section"],["1 2 3 4","Change project to GR, ISC, Me or SG"],["s","Pick any project and section (type to filter)"],["w","Park in Waiting on others"],["d","Dismiss, like Gmail's archive (feeds back to reduce noise)"],["u","Not a duplicate: create a new task instead of a comment"],["o","Open the original email, thread or note"],["e or Enter","Edit the task wording"],["z","Undo"],["f","Show what was filtered out"],["Esc","Clear selection, or close this"],["?","This help"]];
+  var rows=[["j / k","Next / previous suggestion"],["h / l","Previous / next tab (also [ ] and the arrow keys)"],["x","Select (actions apply to all selected)"],["a","Accept into the suggested project and section"],["1 2 3 4","Change project to GR, ISC, Me or SG"],["s","Pick the section and project (type to filter)"],["w","Park in Waiting on others"],["d","Dismiss, like Gmail's archive (feeds back to reduce noise)"],["u","Not a duplicate: create a new task instead of a comment"],["o","Open the original email, thread or note"],["e or Enter","Edit the task wording"],["z","Undo"],["f","Show what was filtered out"],["Esc","Clear selection, or close this"],["?","This help"]];
   $("#layer").innerHTML='<div class="overlay" id="ov"><div class="picker help" role="dialog" aria-label="Keyboard shortcuts"><div style="padding:12px 14px;font-weight:600">Keyboard shortcuts</div><table>'+rows.map(function(r){return '<tr><td><kbd>'+r[0]+'</kbd></td><td>'+r[1]+'</td></tr>'}).join("")+'</table></div></div>';
   overlay="help"; $("#ov").onclick=closeOverlay;
 }

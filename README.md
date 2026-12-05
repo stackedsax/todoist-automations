@@ -175,7 +175,7 @@ Open the `/exec` URL. It shows pending suggestions with their source, the quote 
 | `x` | select (multi-select for bulk actions) |
 | `a` | accept (create the task, or comment on the duplicate) |
 | `1` `2` `3` `4` | set project GR / ISC / Me / SG |
-| `s` | project/section picker |
+| `s` | section/project picker |
 | `w` | send to Waiting on others |
 | `d` | dismiss |
 | `u` | toggle "not a duplicate" |
