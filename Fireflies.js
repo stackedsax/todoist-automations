@@ -285,7 +285,7 @@ const Fireflies = {
         out.push(m);
         return;
       }
-      let full = raw;
+      let full;
       try {
         full = Fireflies.getTranscript(raw.id, c.account.key) || raw;
       } catch (e) {

@@ -2,6 +2,7 @@ const { loadGas } = require('./helpers/gas');
 const { createMocks, respond } = require('./helpers/mocks');
 
 const BASE = 'https://api.todoist.com/api/v1';
+const BASE_RE = BASE.replace(/[./]/g, '\\$&'); // BASE with regex metacharacters escaped
 const FILES = ['Config.js', 'Util.js', 'Http.js', 'Todoist.js'];
 
 const PROJECTS = [
@@ -59,18 +60,18 @@ function fakeTodoist(mocks, opts) {
     state.tasks.push(t);
     return respond.json(t);
   });
-  U.__on('GET', new RegExp('^' + BASE + '/tasks/[^/?]+$'), req => {
+  U.__on('GET', new RegExp('^' + BASE_RE + '/tasks/[^/?]+$'), req => {
     const id = req.url.split('/').pop();
     const t = state.tasks.find(x => x.id === id);
     return t ? respond.json(t) : respond.status(404, 'Task not found');
   });
-  U.__on('POST', new RegExp('^' + BASE + '/tasks/[^/]+$'), req => {
+  U.__on('POST', new RegExp('^' + BASE_RE + '/tasks/[^/]+$'), req => {
     const id = req.url.split('/').pop();
     const t = state.tasks.find(x => x.id === id);
     Object.assign(t, req.json);
     return respond.json(t);
   });
-  U.__on('POST', new RegExp('^' + BASE + '/tasks/[^/]+/(close|reopen|move)$'), req => {
+  U.__on('POST', new RegExp('^' + BASE_RE + '/tasks/[^/]+/(close|reopen|move)$'), req => {
     const parts = req.url.split('/');
     const action = parts.pop();
     const id = parts.pop();
@@ -82,7 +83,7 @@ function fakeTodoist(mocks, opts) {
     }
     return respond.empty();
   });
-  U.__on('DELETE', new RegExp('^' + BASE + '/tasks/[^/]+$'), req => {
+  U.__on('DELETE', new RegExp('^' + BASE_RE + '/tasks/[^/]+$'), req => {
     const id = req.url.split('/').pop();
     state.tasks = state.tasks.filter(x => x.id !== id);
     return respond.empty();

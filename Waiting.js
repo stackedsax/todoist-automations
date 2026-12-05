@@ -469,7 +469,7 @@ const Waiting = {
 
   /** "Priya Shah" from '"Priya Shah" <p@x.com>'. */
   displayName_(from) {
-    return String(from || '').replace(/<[^>]*>/g, '').replace(/"/g, '').trim();
+    return String(from || '').split('<')[0].replace(/"/g, '').trim();
   },
 
   /** Local midnight (script TZ) of 'YYYY-MM-DD' as a Date. */

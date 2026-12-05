@@ -40,18 +40,18 @@ function tokenOf(req) {
 
 function installSlack(mocks, s) {
   const U = mocks.UrlFetchApp;
-  U.__on('*', /slack\.com\/api\/auth\.test/, req => {
+  U.__on('*', /^https:\/\/slack\.com\/api\/auth\.test/, req => {
     const tok = tokenOf(req);
     if (s.authFail[tok]) return { json: { ok: false, error: s.authFail[tok] } };
     return { json: { ok: true, user_id: ME[tok], user: 'alex', team: tok === 'xoxp-isc' ? 'ISC' : 'GR-OSS', url: 'https://x.slack.com/' } };
   });
-  U.__on('GET', /slack\.com\/api\/reactions\.list/, req => {
+  U.__on('GET', /^https:\/\/slack\.com\/api\/reactions\.list/, req => {
     const pages = s.reactions[tokenOf(req)] || [];
     const idx = req.query.cursor ? Number(req.query.cursor.replace('c', '')) : 0;
     const items = pages[idx] || [];
     return { json: { ok: true, items, response_metadata: { next_cursor: idx + 1 < pages.length ? 'c' + (idx + 1) : '' } } };
   });
-  U.__on('GET', /slack\.com\/api\/search\.messages/, req => {
+  U.__on('GET', /^https:\/\/slack\.com\/api\/search\.messages/, req => {
     const tok = tokenOf(req);
     if (s.searchFail[tok]) return { json: { ok: false, error: s.searchFail[tok] } };
     const base = req.query.query.replace(/\s+after:\S+$/, '');
@@ -63,11 +63,11 @@ function installSlack(mocks, s) {
     matches = matches.slice((page - 1) * per, page * per);
     return { json: { ok: true, messages: { matches, pagination: { page, page_count: pageCount, per_page: per, total_count: matches.length } } } };
   });
-  U.__on('GET', /slack\.com\/api\/chat\.getPermalink/, req => {
+  U.__on('GET', /^https:\/\/slack\.com\/api\/chat\.getPermalink/, req => {
     s.permalinks++;
     return { json: { ok: true, channel: req.query.channel, permalink: 'https://x.slack.com/archives/' + req.query.channel + '/p' + req.query.message_ts.replace('.', '') } };
   });
-  U.__on('GET', /slack\.com\/api\/users\.info/, req => {
+  U.__on('GET', /^https:\/\/slack\.com\/api\/users\.info/, req => {
     const name = USERS[req.query.user];
     if (!name) return { json: { ok: false, error: 'user_not_found' } };
     return { json: { ok: true, user: { id: req.query.user, name: name.split(' ')[0].toLowerCase(), real_name: name, profile: { real_name: name, display_name: name.split(' ')[0] } } } };

@@ -174,6 +174,7 @@ const Config = {
   merge_(base, over) {
     if (!Config.isPlain_(over)) return base;
     Object.keys(over).forEach(function (k) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
       const v = over[k];
       if (Config.isPlain_(v) && Config.isPlain_(base[k])) base[k] = Config.merge_(base[k], v);
       else base[k] = Config.isPlain_(v) || Array.isArray(v) ? Config.clone_(v) : v;

@@ -57,7 +57,7 @@ function wire(ctx, opts) {
     state.labels.push(l);
     return respond.json(l);
   });
-  U.__on('GET', /api\.anthropic\.com\/v1\/models\//, o.claude || respond.json({ type: 'model', id: 'claude-sonnet-4-5', display_name: 'Claude Sonnet 4.5' }));
+  U.__on('GET', /^https:\/\/api\.anthropic\.com\/v1\/models\//, o.claude || respond.json({ type: 'model', id: 'claude-sonnet-4-5', display_name: 'Claude Sonnet 4.5' }));
   U.__on('GET', /public-api\.granola\.ai\/v1\/notes/, o.granola || respond.json({ notes: [{ id: 'not_1', title: 'x' }], hasMore: false, cursor: null }));
   U.__on('POST', 'https://api.fireflies.ai/graphql', o.fireflies || (req => respond.json(
     { data: { user: { user_id: 'u1', email: req.headers.Authorization.replace('Bearer ', '') + '@example.com', name: 'Alex' } } })));
@@ -195,7 +195,7 @@ describe('checkSetup', () => {
     ]);
     expect(r.triageUrl).toBe('https://script.google.com/macros/s/TEST/exec');
     expect(ctx.Config.get('TRIAGE_URL')).toBe(r.triageUrl);
-    expect(r.stateSheetUrl).toMatch(/docs\.google\.com\/spreadsheets/);
+    expect(r.stateSheetUrl).toMatch(/^https:\/\/docs\.google\.com\/spreadsheets\//);
     expect(ctx.Config.get('STATE_SHEET_ID')).toBeTruthy();
     expect(r.info.join('\n')).toMatch(/Waiting on others" project created/);
     expect(r.info.join('\n')).toMatch(/Claude: model claude-sonnet-4-5/);

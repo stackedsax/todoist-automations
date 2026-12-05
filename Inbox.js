@@ -361,7 +361,7 @@ const Inbox = {
     const msgs = (info.messages || []).slice().reverse();
     const m = msgs.find(function (x) { return !Config.isMyEmail(Util.parseEmail(x.from)); }) || msgs[0] || { from: info.lastFrom };
     const from = String(m.from || '');
-    const name = from.replace(/<[^>]*>/, '').replace(/"/g, '').trim();
+    const name = from.split('<')[0].replace(/"/g, '').trim();
     return name || Util.parseEmail(from) || 'unknown sender';
   },
 
