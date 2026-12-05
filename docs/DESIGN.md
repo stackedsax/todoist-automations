@@ -60,7 +60,7 @@ Tests live in `__tests__/`. Shared harness: `__tests__/helpers/gas.js` exports `
 | `runWaiting` | daily ~07:30 |
 | `runSummaryCheck` | daily ~08:00 |
 | `runTriageDigest` | daily ~08:15 |
-| `runBackfill` | manual only: `runBackfill()` processes the last `BACKFILL_DAYS` (default 28) days, sending EVERYTHING to the triage queue (never direct), resumable across executions via kv cursor |
+| `runBackfill` | manual only: `runBackfill()` processes the last `BACKFILL_DAYS` (default 28) days in 3-day slices (oldest first; Granola notes filtered to the slice by `created_at`, Fireflies listed with `fromDate`/`toDate` = the slice; at most `BACKFILL_FETCH_MAX` Granola fetches per execution; a finished slice hands on to the next within the same execution), sending EVERYTHING to the triage queue (never direct), resumable across executions via kv cursor `{from, to, sliceFrom, sliceTo, sliceRuns, runs, complete}` |
 
 `installTriggers` is idempotent: deletes existing triggers for these handler names (and the legacy `processFirefliesEmails`, plus any `runBackfill` continuation) before creating. Exception: a pending `runBackfill` continuation is kept while the kv `backfill.cursor` is incomplete, so a backfill in progress is not stopped. `runBackfill` itself schedules a one-off 1-minute `runBackfill` continuation when work remains. Manifest timezone: `America/Los_Angeles`.
 

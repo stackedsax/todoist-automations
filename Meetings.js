@@ -5,7 +5,8 @@
  *   runMeetings()  every 10 min: new/updated Granola notes (+ Fireflies when configured) since the
  *                  kv cursors; confident items become tasks, everything else goes to the queue.
  *   runBackfill()  manual: the last BACKFILL_DAYS days, EVERYTHING to the queue (chip "Backfill"),
- *                  resumable across executions via kv `backfill.cursor`.
+ *                  worked through in BACKFILL_SLICE_DAYS-day slices (oldest first) so every
+ *                  execution makes progress; resumable across executions via kv `backfill.cursor`.
  *
  * Guarantees
  * - Ledger: every processed source key (both keys when Granola + Fireflies merged) is ledgered with
@@ -29,8 +30,16 @@ const Meetings = {
    */
   MAX_ATTEMPTS: 3,
   GIVE_UP_MS: 24 * 3600 * 1000,
-  /** A backfill window stops re-arming its continuation trigger after this many runs. */
-  BACKFILL_MAX_RUNS: 30,
+  /** A backfill window is worked through in slices of this many days, oldest first. */
+  BACKFILL_SLICE_DAYS: 3,
+  /** Backfill: Granola notes fetched (with transcript) per execution; the rest wait for the next. */
+  BACKFILL_FETCH_MAX: 25,
+  /** One backfill slice stops re-arming its continuation trigger after this many runs on it. */
+  BACKFILL_SLICE_MAX_RUNS: 30,
+  /** A whole backfill window stops re-arming after this many executions (safety net). */
+  BACKFILL_MAX_RUNS: 400,
+  /** Slices one execution may finish in a row before it stops (safety net). */
+  BACKFILL_MAX_PASSES: 100,
   /** Default look-back for the first incremental run. */
   FIRST_RUN_DAYS: 2,
   /** A Fireflies-only recording younger than this (from its start) waits for its Granola twin. */
@@ -66,7 +75,15 @@ const Meetings = {
     const ctx = { backfill: backfill, deadline: deadline, stats: stats, cache: {} };
     const started = Util.now().getTime();
     try {
-      Meetings.runInner_(ctx);
+      // Backfill: a finished slice hands straight on to the next one while there is time.
+      let passes = 0;
+      do {
+        ctx.nextSlice = false;
+        Meetings.runInner_(ctx);
+      } while (ctx.backfill && ctx.nextSlice && ++passes < Meetings.BACKFILL_MAX_PASSES && !Meetings.outOfTime_(ctx.deadline));
+      if (ctx.backfill && !stats.complete && ctx.rearmed) {
+        stats.notes.push('backfill incomplete (run ' + ctx.window.runs + ', slice ' + Meetings.sliceText_(ctx.window) + ')');
+      }
     } catch (e) {
       // Only whole-run failures land here (listing, Store); per-meeting errors are handled inside.
       stats.errors++;
@@ -100,19 +117,28 @@ const Meetings = {
     // 1. Granola.
     const granolaCursor = ctx.backfill ? null : Store.kvGet(Meetings.KV_GRANOLA, null);
     const updatedAfter = granolaCursor || Util.addDays(now, -Meetings.FIRST_RUN_DAYS).toISOString();
-    const listOpts = ctx.backfill ? { createdAfter: window.from } : { updatedAfter: updatedAfter };
+    const listOpts = ctx.backfill ? { createdAfter: window.sliceFrom } : { updatedAfter: updatedAfter };
     listOpts.deadline = ctx.deadline;
-    const notes = Granola.listNotes(listOpts) || [];
+    let notes = Granola.listNotes(listOpts) || [];
     const listingCut = ctx.deadline.expired();
+    if (ctx.backfill) {
+      notes = Meetings.inSlice_(notes, window);
+      console.log('[backfill] slice ' + Meetings.sliceText_(window) + ': ' + notes.length + ' Granola note(s)');
+    }
     stats.seen += notes.length;
 
     const noteState = {}; // id -> 'done' | 'pending'
     const meetings = [];
     let fetchCut = false;
+    let fetched = 0;
     notes.slice().sort(Meetings.byUpdated_).forEach(function (n) {
       const key = 'granola:' + n.id;
       if (Meetings.alreadyDone_(key, stats)) { noteState[n.id] = 'done'; return; }
-      if (fetchCut || Meetings.outOfTime_(ctx.deadline)) { fetchCut = true; noteState[n.id] = 'pending'; return; }
+      if (fetchCut || Meetings.outOfTime_(ctx.deadline) || (ctx.backfill && fetched >= Meetings.BACKFILL_FETCH_MAX)) {
+        fetchCut = true;
+        noteState[n.id] = 'pending';
+        return;
+      }
       try {
         const m = Granola.getNote(n.id, { transcript: true });
         if (!m) {
@@ -123,6 +149,7 @@ const Meetings = {
         }
         if (!m.updatedAt && n.updated_at) m.updatedAt = Util.parseDate(n.updated_at);
         meetings.push(m);
+        fetched++;
         noteState[n.id] = 'pending';
       } catch (e) {
         noteState[n.id] = Meetings.recordError_([key], e, stats, {
@@ -146,11 +173,11 @@ const Meetings = {
         ffIncomplete = true;
         ffCut = true;
       } else {
-        const from = ctx.backfill ? window.from
+        const from = ctx.backfill ? window.sliceFrom
           : (Store.kvGet(Meetings.KV_FIREFLIES, null) || Util.addDays(now, -Meetings.FIRST_RUN_DAYS).toISOString());
         try {
           const listed = Fireflies.listSince(from, {
-            toDate: ctx.backfill ? window.to : undefined,
+            toDate: ctx.backfill ? window.sliceTo : undefined,
             deadline: ctx.deadline,
             skipIds: function (id) { return Meetings.alreadyDone_('fireflies:' + id, null); }
           }) || [];
@@ -200,6 +227,13 @@ const Meetings = {
         Meetings.markDone_(keys, noteState);
         return;
       }
+      // Backfill: while Granola notes of this slice are still unfetched, a Fireflies-only recording
+      // may be the twin of one of them; it waits for a run that has them all so the pair merges.
+      if (ctx.backfill && fetchCut && m.source === 'fireflies' && !(m.alsoRecordedBy || []).length) {
+        stats.deferred++;
+        ffPending.push(m);
+        return;
+      }
       // Fireflies-only: give Granola a chance to deliver the primary note first.
       if (!ctx.backfill && m.source === 'fireflies' && !(m.alsoRecordedBy || []).length &&
         Meetings.granolaConfigured_() && now.getTime() - Util.toDate(m.start).getTime() < Meetings.FIREFLIES_GRACE_MS) {
@@ -226,21 +260,34 @@ const Meetings = {
 
     // 9. Cursors.
     if (ctx.backfill) {
-      window.runs = (window.runs || 0) + 1;
-      const allDone = !stats.stoppedEarly && notes.every(function (n) { return noteState[n.id] === 'done'; }) &&
+      if (!ctx.countedRun) { window.runs = (window.runs || 0) + 1; ctx.countedRun = true; }
+      window.sliceRuns = (window.sliceRuns || 0) + 1;
+      const sliceDone = !stats.stoppedEarly && notes.every(function (n) { return noteState[n.id] === 'done'; }) &&
         !ffPending.length && !ffIncomplete;
-      window.complete = allDone;
-      if (allDone) window.completedAt = now.toISOString();
+      if (sliceDone) {
+        if (Meetings.ms_(window.sliceTo) >= Meetings.ms_(window.to)) {
+          window.complete = true;
+          window.completedAt = now.toISOString();
+        } else {
+          window.sliceFrom = window.sliceTo;
+          window.sliceTo = Meetings.sliceEnd_(window.sliceFrom, window.to);
+          window.sliceRuns = 0;
+          ctx.nextSlice = true;
+        }
+      }
       Store.kvSet(Meetings.KV_BACKFILL, window);
-      stats.complete = allDone;
+      stats.complete = !!window.complete;
       stats.cursor = window;
-      let more = !allDone;
-      if (more && window.runs >= Meetings.BACKFILL_MAX_RUNS) {
+      let more = !window.complete;
+      if (more && !sliceDone && window.sliceRuns >= Meetings.BACKFILL_SLICE_MAX_RUNS) {
+        more = false;
+        stats.notes.push('backfill slice ' + Meetings.sliceText_(window) + ' still incomplete after ' + window.sliceRuns +
+          ' runs; not re-arming — check the errors and run runBackfill again');
+      } else if (more && window.runs >= Meetings.BACKFILL_MAX_RUNS) {
         more = false;
         stats.notes.push('backfill still incomplete after ' + window.runs + ' runs; not re-arming — check the errors and run runBackfill again');
-      } else if (!allDone) {
-        stats.notes.push('backfill incomplete (run ' + window.runs + ')');
       }
+      ctx.rearmed = more;
       Meetings.scheduleContinuation_(more);
       return;
     }
@@ -709,17 +756,46 @@ const Meetings = {
 
   // ------------------------------------------------------------------ backfill
 
-  /** Current (or new) backfill window {from, to, startedAt, runs, complete}. */
+  /**
+   * Current (or new) backfill window {from, to, startedAt, runs, complete, sliceFrom, sliceTo,
+   * sliceRuns}. The slice is the part being worked on now; a window saved before slicing existed
+   * gets its first slice here.
+   */
   backfillWindow_(now) {
     const cur = Store.kvGet(Meetings.KV_BACKFILL, null);
-    if (cur && cur.from && !cur.complete) return cur;
-    return {
+    const w = (cur && cur.from && !cur.complete) ? cur : {
       from: Util.addDays(now, -Config.backfillDays()).toISOString(),
       to: now.toISOString(),
       startedAt: now.toISOString(),
       runs: 0,
       complete: false
     };
+    if (!w.sliceFrom || !w.sliceTo) {
+      w.sliceFrom = w.from;
+      w.sliceTo = Meetings.sliceEnd_(w.from, w.to);
+      w.sliceRuns = 0;
+    }
+    return w;
+  },
+
+  /** End of the slice that starts at `from`: BACKFILL_SLICE_DAYS later, capped at `to`. */
+  sliceEnd_(from, to) {
+    const end = Util.addDays(Util.parseDate(from), Meetings.BACKFILL_SLICE_DAYS);
+    return end.getTime() < Meetings.ms_(to) ? end.toISOString() : to;
+  },
+
+  /** Backfill: the listed notes created inside the current slice (notes without created_at are kept). */
+  inSlice_(notes, window) {
+    const from = Meetings.ms_(window.sliceFrom), to = Meetings.ms_(window.sliceTo);
+    return notes.filter(function (n) {
+      if (!n || !n.created_at) return true;
+      const c = Meetings.ms_(n.created_at);
+      return c >= from && c < to;
+    });
+  },
+
+  sliceText_(window) {
+    return String(window.sliceFrom).slice(0, 10) + '..' + String(window.sliceTo).slice(0, 10);
   },
 
   /**

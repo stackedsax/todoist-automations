@@ -103,6 +103,8 @@ function makeFakes(state) {
         throw err;
       }
       const list = state.ff.filter(m => !(o && o.skipIds && o.skipIds(m.sourceId)))
+        // Backfill passes a toDate: honour the [from, toDate) window like the real API does.
+        .filter(m => !(o && o.toDate) || (new Date(m.start) >= new Date(from) && new Date(m.start) < new Date(o.toDate)))
         .sort((a, b) => new Date(a.start) - new Date(b.start));
       let cut = false;
       return list.map(m => {
@@ -771,7 +773,10 @@ describe('runBackfill', () => {
     const res = ctx.runBackfill();
     expect(res.complete).toBe(false);
     expect(ctx.Store.kvGet('backfill.cursor')).toMatchObject({ complete: false, runs: 1, from: '2026-08-28T18:00:00.000Z' });
-    expect(ctx.fakes.Fireflies.listSince.mock.calls[0][1].toDate).toBe(NOW.toISOString());
+    const ffCalls = ctx.fakes.Fireflies.listSince.mock.calls;
+    expect(ffCalls[0][1].toDate).toBe('2026-08-31T18:00:00.000Z'); // first 3-day slice
+    // Stopped inside the slice holding the first note (created 09-24T16:01 < the 18:00 slice edge).
+    expect(ffCalls[ffCalls.length - 1][1].toDate).toBe('2026-09-24T18:00:00.000Z');
     const trig = ctx.__mocks.ScriptApp.__triggers;
     expect(trig).toHaveLength(1);
     expect(trig[0].__config).toMatchObject({ handler: 'runBackfill', after: 60000 });
@@ -779,7 +784,8 @@ describe('runBackfill', () => {
     const later = next(ctx, { now: new Date('2026-09-25T18:10:00Z') });
     later.state.onExtract = null;
     const res2 = later.runBackfill();
-    expect(later.fakes.Granola.listNotes.mock.calls[0][0].createdAfter).toBe('2026-08-28T18:00:00.000Z');
+    // Resumes at the slice it stopped in, not at the start of the window.
+    expect(later.fakes.Granola.listNotes.mock.calls[0][0].createdAfter).toBe('2026-09-24T18:00:00.000Z');
     expect(res2.complete).toBe(true);
     expect(later.fakes.Extract.meeting).toHaveBeenCalledTimes(1);
     expect(later.Store.kvGet('backfill.cursor')).toMatchObject({ complete: true, runs: 2 });
@@ -814,14 +820,97 @@ describe('runBackfill', () => {
     expect(ctx.__mocks.ScriptApp.__triggers).toHaveLength(1);
   });
 
-  test('stops re-arming after BACKFILL_MAX_RUNS', () => {
+  test('a slice stops re-arming after BACKFILL_SLICE_MAX_RUNS runs on it', () => {
     const ctx = setup({ props: { FIREFLIES_API_KEY: 'ff' } });
-    ctx.Store.kvSet('backfill.cursor', { from: '2026-08-28T18:00:00.000Z', to: NOW.toISOString(), startedAt: NOW.toISOString(), runs: 29, complete: false });
+    ctx.Store.kvSet('backfill.cursor', {
+      from: '2026-08-28T18:00:00.000Z', to: NOW.toISOString(), startedAt: NOW.toISOString(), runs: 40, complete: false,
+      sliceFrom: '2026-09-06T18:00:00.000Z', sliceTo: '2026-09-09T18:00:00.000Z', sliceRuns: 29
+    });
     ctx.fakes.Fireflies.listSince.mockImplementation(() => { throw new Error('bad key'); });
     const res = ctx.runBackfill();
     expect(res.complete).toBe(false);
     expect(ctx.__mocks.ScriptApp.__triggers).toHaveLength(0);
-    expect(res.note).toMatch(/still incomplete after 30 runs/);
+    expect(res.note).toMatch(/slice 2026-09-06\.\.2026-09-09 still incomplete after 30 runs/);
+    expect(ctx.fakes.Granola.listNotes.mock.calls[0][0].createdAfter).toBe('2026-09-06T18:00:00.000Z');
+  });
+
+  test('the whole window stops re-arming after BACKFILL_MAX_RUNS executions', () => {
+    const ctx = setup({ props: { FIREFLIES_API_KEY: 'ff' } });
+    ctx.Store.kvSet('backfill.cursor', { from: '2026-08-28T18:00:00.000Z', to: NOW.toISOString(), startedAt: NOW.toISOString(), runs: 399, complete: false });
+    ctx.fakes.Fireflies.listSince.mockImplementation(() => { throw new Error('bad key'); });
+    const res = ctx.runBackfill();
+    expect(res.complete).toBe(false);
+    expect(ctx.__mocks.ScriptApp.__triggers).toHaveLength(0);
+    expect(res.note).toMatch(/still incomplete after 400 runs/);
+  });
+
+  test('works through the window in 3-day slices, oldest first, finishing several per execution', () => {
+    const ctx = setup({ props: { BACKFILL_DAYS: '14', FIREFLIES_API_KEY: 'ff' } });
+    ctx.state.notes.push({ id: 'not_early', title: 'Early sync', created_at: '2026-09-12T16:01:00Z', updated_at: '2026-09-12T16:40:00Z' });
+    ctx.state.meetings.not_early = Object.assign(syncMeeting(), {
+      key: 'granola:not_early', sourceId: 'not_early', title: 'Early sync',
+      start: new Date('2026-09-12T16:00:00Z'), end: new Date('2026-09-12T16:30:00Z'), calendarEventId: null
+    });
+    ctx.state.items['granola:not_early'] = [item({ title: 'Early thing' })];
+    ctx.state.ff = [Object.assign(ffSync(), { key: 'fireflies:FFOLD', sourceId: 'FFOLD', title: 'Old recording', start: new Date('2026-09-15T10:00:00Z') })];
+    ctx.state.items['fireflies:FFOLD'] = [item({ title: 'Old thing' })];
+    const res = ctx.runBackfill();
+    expect(res).toMatchObject({ complete: true, created: 0 });
+    // Granola listing is asked from each slice start; notes outside the slice are filtered out.
+    const starts = ctx.fakes.Granola.listNotes.mock.calls.map(c => c[0].createdAfter);
+    expect(starts).toEqual(['2026-09-11T18:00:00.000Z', '2026-09-14T18:00:00.000Z', '2026-09-17T18:00:00.000Z', '2026-09-20T18:00:00.000Z', '2026-09-23T18:00:00.000Z']);
+    const ff = ctx.fakes.Fireflies.listSince.mock.calls.map(c => [c[0], c[1].toDate]);
+    expect(ff[0]).toEqual(['2026-09-11T18:00:00.000Z', '2026-09-14T18:00:00.000Z']);
+    expect(ff[4]).toEqual(['2026-09-23T18:00:00.000Z', NOW.toISOString()]);
+    expect(ledger(ctx, 'granola:not_early').outcome).toBe('queued');
+    expect(ledger(ctx, 'fireflies:FFOLD').outcome).toBe('queued');
+    expect(ledger(ctx, 'granola:not_sync0924').outcome).toBe('queued');
+    expect(ledger(ctx, 'granola:not_new0924').outcome).toBe('queued');
+    expect(ctx.Store.kvGet('backfill.cursor')).toMatchObject({ complete: true, runs: 1, sliceTo: NOW.toISOString() });
+    expect(ctx.__mocks.ScriptApp.__triggers).toHaveLength(0);
+  });
+
+  test('Granola fetches are capped per execution so a big slice still makes progress', () => {
+    const ctx = setup();
+    ctx.state.notes[1].created_at = '2026-09-24T16:30:00Z'; // both notes in the same slice
+    ctx.Meetings.BACKFILL_FETCH_MAX = 1;
+    const res = ctx.runBackfill();
+    expect(res).toMatchObject({ complete: false, queued: 1, stoppedEarly: true });
+    expect(ctx.fakes.Granola.getNote).toHaveBeenCalledTimes(1);
+    expect(ctx.__mocks.ScriptApp.__triggers).toHaveLength(1);
+    const later = next(ctx, { now: new Date('2026-09-25T18:06:00Z') });
+    later.Meetings.BACKFILL_FETCH_MAX = 1;
+    const res2 = later.runBackfill();
+    expect(res2).toMatchObject({ complete: true, queued: 1 });
+    expect(later.fakes.Granola.getNote).toHaveBeenCalledTimes(1);
+    expect(later.Store.queueList()).toHaveLength(2);
+  });
+
+  test('a Fireflies-only recording waits while Granola notes of the slice are still unfetched', () => {
+    const ctx = setup({ props: { FIREFLIES_API_KEY: 'ff' } });
+    ctx.Meetings.BACKFILL_FETCH_MAX = 1;
+    ctx.state.notes[1].created_at = '2026-09-24T16:30:00Z'; // both Granola notes in the same slice as the recording
+    ctx.state.ff = [Object.assign(ffSync(), { key: 'fireflies:FFONLY', sourceId: 'FFONLY', title: 'Other recording', start: new Date('2026-09-24T09:00:00Z') })];
+    ctx.state.items['fireflies:FFONLY'] = [item({ title: 'Other thing' })];
+    const res = ctx.runBackfill();
+    expect(res.complete).toBe(false);
+    expect(res.deferred).toBe(1);
+    expect(ledger(ctx, 'fireflies:FFONLY')).toBeNull();
+    const later = next(ctx, { now: new Date('2026-09-25T18:06:00Z') });
+    later.Meetings.BACKFILL_FETCH_MAX = 1;
+    const res2 = later.runBackfill();
+    expect(res2.complete).toBe(true);
+    expect(ledger(later, 'fireflies:FFONLY').outcome).toBe('queued');
+  });
+
+  test('a window saved before slicing existed gets its first slice and finishes', () => {
+    const ctx = setup();
+    ctx.Store.kvSet('backfill.cursor', { from: '2026-09-18T18:00:00.000Z', to: NOW.toISOString(), startedAt: NOW.toISOString(), runs: 3, complete: false });
+    const res = ctx.runBackfill();
+    expect(res.complete).toBe(true);
+    expect(ctx.fakes.Granola.listNotes.mock.calls.map(c => c[0].createdAfter)).toEqual(['2026-09-18T18:00:00.000Z', '2026-09-21T18:00:00.000Z', '2026-09-24T18:00:00.000Z']);
+    expect(ctx.Store.kvGet('backfill.cursor')).toMatchObject({ complete: true, runs: 4 });
+    expect(ctx.Store.queueList()).toHaveLength(2);
   });
 
   test('lock busy: the continuation is re-armed instead of silently dropped', () => {
