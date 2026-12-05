@@ -168,6 +168,7 @@ describe('doGet', () => {
     const out = ctx.doGet({ parameter: {} });
     expect(ctx.HtmlService.createTemplateFromFile).toHaveBeenCalledWith('TriageUI');
     expect(out.__title).toBe('Todo Triage');
+    expect(out.setFaviconUrl).toHaveBeenCalledWith('https://raw.githubusercontent.com/stackedsax/yesno-todoist/master/docs/assets/favicon.png');
     expect(out.__meta.viewport).toBe('width=device-width, initial-scale=1');
     expect(out.getContent()).toContain('google.script.run');
   });

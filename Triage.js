@@ -58,10 +58,14 @@ const Triage = {
 
   // ------------------------------------------------------------------ web app
 
+  /** Favicon: HtmlService needs a public PNG/ICO URL (no data URIs), so it is served from the repo. */
+  FAVICON_URL: 'https://raw.githubusercontent.com/stackedsax/yesno-todoist/master/docs/assets/favicon.png',
+
   /** HtmlService page for the web app. */
   page(e) {
     return HtmlService.createTemplateFromFile('TriageUI').evaluate()
       .setTitle('Todo Triage')
+      .setFaviconUrl(Triage.FAVICON_URL)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   },
 
