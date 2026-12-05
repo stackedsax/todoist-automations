@@ -170,7 +170,7 @@ var COLORS={GR:"var(--gr)",ISC:"var(--isc)",Me:"var(--me)",SG:"var(--sg)",Waitin
 var QUICK=["GR","ISC","Me","SG"];
 var SRC={meeting:{label:"Meetings",ico:"M"},email:{label:"Email",ico:"@"},slack:{label:"Slack",ico:"#"},system:{label:"Checks",ico:"!"}};
 var LABEL={meeting:"meeting",email:"from-email",slack:"from-slack",system:"check"};
-var REASONS={replied:"you'd already replied",calendar:"calendar replies",noreply:"automated senders",receipt:"receipts and invoices",mailing_list:"mailing lists"};
+var REASONS={replied:"you'd already replied",calendar:"calendar replies",noreply:"automated senders",receipt:"receipts and invoices",mailing_list:"mailing lists",starred:"already starred into Todoist"};
 var DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 var items=[], sections={GR:[],ISC:[],Me:[],SG:[]}, filtered=null;
@@ -227,14 +227,14 @@ function startCall(c){
 function isWaiting(i){return i.kind==="waiting"||i.project==="Waiting"}
 function isDup(i){return !!i.dupTaskId&&!i.notDuplicate}
 function chipsFor(i){
-  var c=[]; if(isDup(i))c.push("Possible duplicate");
-  (i.chips||[]).forEach(function(x){if(x!=="Possible duplicate"&&c.indexOf(x)<0)c.push(x)});
+  var c=[]; if(isDup(i))c.push(i.dupTaskDone?"Possibly done":"Possible duplicate");
+  (i.chips||[]).forEach(function(x){if(x!=="Possible duplicate"&&x!=="Possibly done"&&c.indexOf(x)<0)c.push(x)});
   if(i.confidence==="low"&&c.indexOf("Low confidence")<0)c.push("Low confidence");
   return c;
 }
 function destText(i){
   if(isWaiting(i))return "Waiting · back "+(i.resurface?dayLabel(i.resurface):"in 7 days");
-  if(isDup(i))return "Comment on existing task";
+  if(isDup(i))return i.dupTaskDone?"Comment on the completed task":"Comment on existing task";
   if(!i.project)return "Inbox (no project yet)";
   return i.project+(i.section?" › "+i.section:"");
 }
@@ -304,7 +304,7 @@ function renderList(){
       '<input type="checkbox" aria-label="Select" '+(selected[i.id]?"checked":"")+'>'+
       '<span class="ico" title="'+esc((SRC[i.source]||{label:i.source}).label)+'">'+esc((SRC[i.source]||{ico:"?"}).ico)+'</span>'+
       '<div style="min-width:0"><div class="ttl">'+esc(i.title)+'</div>'+
-      '<div class="meta"><span class="o">'+esc(i.origin||"")+'</span>'+chipsFor(i).map(function(c){return ' <span class="chip'+((c==="Possible duplicate"||c==="Low confidence")?" warn":"")+'">'+esc(c)+'</span>'}).join("")+'</div></div>'+
+      '<div class="meta"><span class="o">'+esc(i.origin||"")+'</span>'+chipsFor(i).map(function(c){return ' <span class="chip'+((c==="Possible duplicate"||c==="Possibly done"||c==="Low confidence")?" warn":"")+'">'+esc(c)+'</span>'}).join("")+'</div></div>'+
       '<div>'+destHTML(i)+'</div></div>';
   }).join("");
   Array.prototype.forEach.call(L.querySelectorAll(".row"),function(r){
@@ -318,14 +318,14 @@ function renderList(){
 }
 function payload(i){
   if(isWaiting(i))return "Project: Waiting on others (hidden)\nOwner: "+(i.waitOn||"(owner unknown)")+"\nResurface: "+(i.resurface?dayLabel(i.resurface):"in 7 days")+", as a follow-up in "+(i.project?i.project+(i.section?" › "+i.section:""):"Inbox")+"\nAuto-close: yes, if later email, Slack or meetings show it's done"+(i.link?"\nLink: "+i.link:"");
-  if(isDup(i))return "No new task. Adds a comment to the existing task:\n“"+(i.dupTaskTitle||"")+"”\n+ a link back to the source";
+  if(isDup(i))return "No new task. Adds a comment to the "+(i.dupTaskDone?"task you already completed":"existing task")+":\n“"+(i.dupTaskTitle||"")+"”\n+ a link back to the source";
   var q=String(i.quote||"");
   return "Task: "+i.title+(i.due?"\nDue: "+dayLabel(i.due):"")+"\nProject: "+(i.project?i.project+(i.section?" › "+i.section:""):"Inbox")+"\nLabel: @"+(LABEL[i.source]||"meeting")+"\nDescription:\n  "+(i.origin||"")+"\n  "+(i.link||"(no link)")+(q?"\n  “"+trunc(q,90)+"”":"");
 }
 function whyText(i){
   if(i.dupTaskId&&i.notDuplicate)return "You marked this as not a duplicate, so accepting creates a new task.";
   var w=i.why||"";
-  if(isDup(i))w=(w?w+" ":"")+"Looks like your existing task “"+(i.dupTaskTitle||"")+"”. Accepting adds this as a comment on it instead of creating a new one.";
+  if(isDup(i))w=(w?w+" ":"")+(i.dupTaskDone?"Looks like “"+(i.dupTaskTitle||"")+"”, which you completed in the last few days. If it's the same thing, dismiss this (d). If it's new, press u and accept.":"Looks like your existing task “"+(i.dupTaskTitle||"")+"”. Accepting adds this as a comment on it instead of creating a new one.");
   return w||"—";
 }
 function renderDetail(){
@@ -340,7 +340,7 @@ function renderDetail(){
     '<div class="dhead"><div class="src">'+esc((SRC[i.source]||{label:i.source}).label)+' · confidence '+esc(i.confidence||"?")+(i.routeConfidence?' · route '+esc(i.routeConfidence):'')+'</div>'+
     '<button class="act closeDetail" type="button" id="closeSheet" aria-label="Back to list">Back</button></div>'+
     '<h2 id="dtitle" spellcheck="false">'+esc(i.title)+'</h2>'+
-    '<div class="destbox">'+destHTML(i)+(isWaiting(i)?' <span class="chip wait">Owner: '+esc(i.waitOn||"unknown")+'</span>':"")+(i.due?' <span class="chip">Due '+esc(dayLabel(i.due))+'</span>':"")+chipsFor(i).map(function(c){return ' <span class="chip'+((c==="Possible duplicate"||c==="Low confidence")?" warn":"")+'">'+esc(c)+'</span>'}).join("")+'</div>'+
+    '<div class="destbox">'+destHTML(i)+(isWaiting(i)?' <span class="chip wait">Owner: '+esc(i.waitOn||"unknown")+'</span>':"")+(i.due?' <span class="chip">Due '+esc(dayLabel(i.due))+'</span>':"")+chipsFor(i).map(function(c){return ' <span class="chip'+((c==="Possible duplicate"||c==="Possibly done"||c==="Low confidence")?" warn":"")+'">'+esc(c)+'</span>'}).join("")+'</div>'+
     '<div class="lbl">From</div><div class="why">'+esc(i.origin||"")+' · '+src+'</div>'+
     (i.quote?'<div class="lbl">What it said</div><div class="quote">'+esc(i.quote)+'</div>':"")+
     '<div class="lbl">Why it\'s here</div><div class="why">'+esc(whyText(i))+dupLink+'</div>'+

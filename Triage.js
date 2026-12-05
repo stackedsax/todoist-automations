@@ -53,7 +53,7 @@ const Triage = {
   CLIENT_FIELDS_: [
     'id', 'status', 'createdAt', 'source', 'sourceKey', 'origin', 'link', 'title', 'quote', 'why', 'kind', 'due',
     'resurface', 'waitOn', 'waitOnEmail', 'project', 'section', 'confidence', 'routeConfidence', 'dupTaskId',
-    'dupTaskTitle', 'chips', 'resolvedAt', 'resultTaskId', 'notDuplicate'
+    'dupTaskTitle', 'dupTaskDone', 'chips', 'resolvedAt', 'resultTaskId', 'notDuplicate'
   ],
 
   // ------------------------------------------------------------------ web app
@@ -115,6 +115,7 @@ const Triage = {
     });
     out.chips = Array.isArray(item.chips) ? item.chips.slice() : [];
     out.notDuplicate = !!item.notDuplicate;
+    out.dupTaskDone = !!item.dupTaskDone;
     out.kind = item.kind === 'waiting' ? 'waiting' : 'todo';
     out.canUndo = Array.isArray(item.undo) && item.undo.length > 0;
     out.dupTaskUrl = item.dupTaskId ? Todoist.taskUrl(item.dupTaskId) : null;
@@ -185,7 +186,7 @@ const Triage = {
       effect = { type: 'comment', taskId: String(item.dupTaskId), commentId: comment && comment.id ? String(comment.id) : null };
       status = 'accepted';
       resultTaskId = String(item.dupTaskId);
-      message = 'Added as a comment on “' + Util.truncate(item.dupTaskTitle || 'the existing task', 60) + '”';
+      message = 'Added as a comment on ' + (item.dupTaskDone ? 'the completed task ' : '') + '“' + Util.truncate(item.dupTaskTitle || 'the existing task', 60) + '”';
     } else {
       const task = Todoist.createTask(Triage.taskInput_(item));
       effect = { type: 'task', taskId: String(task.id) };

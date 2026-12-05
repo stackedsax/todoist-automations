@@ -6,11 +6,14 @@
  *    makes the thread eligible again).
  * 3. Deterministic prefilter, counted and logged: Alex sent the last message, noreply/notification
  *    senders, calendar replies/invitations, vendor receipts/invoices, mailing lists
- *    (List-Unsubscribe) not addressed directly to Alex. Filtered threads are ledgered 'nothing'.
+ *    (List-Unsubscribe) not addressed directly to Alex, and threads Alex already starred (a message
+ *    id appears as `gmail-star:<id>` on an open task or one completed in the last STARRED_DONE_DAYS
+ *    days). Filtered threads are ledgered 'nothing'.
  * 4. Up to MAX_THREADS remaining threads (newest first; overflow logged and left for later) go to
  *    Extract.email in batches of BATCH_SIZE; items are routed by recipient address (Route.email,
  *    e.g. To: alex@gr-oss.io -> GR) combined with the LLM suggestion (Route.finalize), matched
- *    against open Todoist tasks (incl. Code.js "@starred" tasks in Inbox) and QUEUED ONLY.
+ *    against open Todoist tasks plus tasks completed in the last DONE_MATCH_DAYS days (a match on
+ *    a completed task is flagged "Possibly done") and QUEUED ONLY.
  * 5. kv inbox.lastFiltered = {at, count, byReason, examples, overflow} for the triage UI footer.
  *
  * Gmail search operators: https://support.google.com/mail/answer/7190
@@ -27,7 +30,11 @@ const Inbox = {
   MESSAGE_CHARS: 4000,
   KV_FILTERED: 'inbox.lastFiltered',
 
-  REASONS: ['replied', 'calendar', 'noreply', 'receipt', 'mailing_list'],
+  REASONS: ['replied', 'calendar', 'noreply', 'receipt', 'mailing_list', 'starred'],
+  /** Completed tasks this old still count as "you already starred this" (skip the thread). */
+  STARRED_DONE_DAYS: 7,
+  /** Completed tasks this old still take part in the duplicate match ("Possibly done"). */
+  DONE_MATCH_DAYS: 3,
 
   NOREPLY_RE_: /(^|[._+-])(no-?reply|do-?not-?reply|donotreply|notifications?|notify|alerts?|mailer-daemon|postmaster|bounces?)([._+-]|$)/i,
   CALENDAR_RE_: /^\s*(accepted|declined|tentatively accepted|tentative|invitation|updated invitation|canceled event|cancelled event|new event|event canceled|event cancelled)( with note)?\s*:/i,
@@ -72,6 +79,7 @@ const Inbox = {
     const filteredLedger = [];
     const examples = [];
     const candidates = [];
+    const starred = { ids: null }; // built on first use, see starredIds_
     for (let i = 0; i < threads.length; i++) {
       if (deadline.expired()) {
         stats.stoppedEarly = true;
@@ -92,7 +100,7 @@ const Inbox = {
         continue;
       }
       if (!info) continue;
-      const reason = Inbox.filterReason(info);
+      const reason = Inbox.filterReason(info) || (Inbox.starredAlready_(info, starred) ? 'starred' : null);
       if (reason) {
         stats.filtered++;
         stats.byReason[reason] = (stats.byReason[reason] || 0) + 1;
@@ -227,6 +235,33 @@ const Inbox = {
     return null;
   },
 
+  /**
+   * Message ids createTaskFromStarred already turned into tasks: the `gmail-star:<messageId>`
+   * machine keys of open tasks plus tasks completed in the last STARRED_DONE_DAYS days. Built once
+   * per sweep, and only when a thread gets past the cheaper filters.
+   * @param {{ids: ?Object}} cache
+   */
+  starredIds_(cache) {
+    if (cache.ids) return cache.ids;
+    const ids = {};
+    const tasks = Inbox.safe_(function () { return Todoist.openTasks(); }, [])
+      .concat(Inbox.safe_(function () { return Todoist.completedTasks(Inbox.STARRED_DONE_DAYS); }, []));
+    tasks.forEach(function (t) {
+      const m = t ? Todoist.parseMachineLine(t.description) : null;
+      if (m && typeof m.key === 'string' && m.key.indexOf('gmail-star:') === 0) ids[m.key.slice('gmail-star:'.length)] = true;
+    });
+    cache.ids = ids;
+    return ids;
+  },
+
+  /** True when any message in the thread was starred into Todoist (open or recently completed). */
+  starredAlready_(info, cache) {
+    const msgs = (info && info.messages) || [];
+    if (!msgs.length) return false;
+    const ids = Inbox.starredIds_(cache);
+    return msgs.some(function (m) { return !!(m && m.id && ids[String(m.id)]); });
+  },
+
   // ------------------------------------------------------------------ private
 
   processBatch_(batch, ctx, stats) {
@@ -255,6 +290,7 @@ const Inbox = {
     batch.forEach(function (info) { byThread[info.threadId] = info; });
     if (items.length && !ctx.openTasks) {
       ctx.openTasks = Inbox.safe_(function () { return Todoist.openTasks(); }, []);
+      ctx.closedTasks = Inbox.safe_(function () { return Todoist.completedTasks(Inbox.DONE_MATCH_DAYS); }, []);
     }
 
     const queue = [];
@@ -301,12 +337,13 @@ const Inbox = {
     const fin = Route.finalize(info.routeHint, item, ctx.catalogue) || { project: null, section: null, routeConfidence: 'low' };
     let dup = null;
     try {
-      dup = Dedupe.matchTask({ id: qid, title: item.title }, ctx.openTasks || [], ctx.notDup);
+      dup = Dedupe.matchTask({ id: qid, title: item.title }, (ctx.openTasks || []).concat(ctx.closedTasks || []), ctx.notDup);
     } catch (e) {
       console.log('[inbox] dedupe failed: ' + Inbox.errText_(e));
     }
     const waiting = item.kind === 'waiting';
     const chips = [];
+    if (dup && dup.completed) chips.push('Possibly done');
     if (item.confidence === 'low') chips.push('Low confidence');
     return {
       id: qid,
@@ -329,6 +366,7 @@ const Inbox = {
       routeConfidence: fin.routeConfidence || 'low',
       dupTaskId: dup ? String(dup.taskId) : null,
       dupTaskTitle: dup ? dup.title : null,
+      dupTaskDone: !!(dup && dup.completed),
       chips: chips,
       // Extras for Triage accept (same convention as Meetings): ready-made description + label.
       description: Inbox.description(info, item, qid),

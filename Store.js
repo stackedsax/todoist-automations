@@ -179,7 +179,7 @@ const Store = {
       if (have[it.id]) return;
       have[it.id] = 1;
       const item = Object.assign({
-        status: 'pending', createdAt: Store.nowIso_(), chips: [], dupTaskId: null, dupTaskTitle: null,
+        status: 'pending', createdAt: Store.nowIso_(), chips: [], dupTaskId: null, dupTaskTitle: null, dupTaskDone: false,
         resolvedAt: null, resultTaskId: null, notDuplicate: false
       }, it);
       added.push(item);

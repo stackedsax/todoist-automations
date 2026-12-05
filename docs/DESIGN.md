@@ -226,7 +226,8 @@ Attendees: <names, max 8>
 
 - Gmail query: `in:inbox newer_than:2d -category:promotions -category:social -category:forums` (single inbox: alex@alexscammon.com receives mail for all three addresses). Skip threads in ledger (`gmail:<threadId>:<lastMessageId>`).
 - Deterministic prefilter (count and log what's dropped): sender matches noreply/no-reply/notifications/alerts, calendar replies (`Accepted:`/`Declined:`/`Invitation:`/`Updated invitation`), receipts/invoices from known vendors, last message is from one of `myEmails` (Alex already replied), mailing lists with `List-Unsubscribe` and no direct To.
-- Remaining threads (cap 40/day, log overflow) → `Extract.email(threads)` in batches of ~8 → items → dedupe vs open tasks (including `@starred` tasks created by Code.js) → **queue only** (never direct). Route project by recipient address (`To:` alex@gr-oss.io → GR, etc.) + LLM.
+- Threads Alex already starred are skipped before extraction (reason `starred`): any message id in the thread that appears as `gmail-star:<id>` on an open task or on a task completed in the last 7 days (`Todoist.completedTasks`, GET `/tasks/completed/by_completion_date`, cached per run). This is what stops "star it, finish it the same day, see it again tomorrow".
+- Remaining threads (cap 40/day, log overflow) → `Extract.email(threads)` in batches of ~8 → items → dedupe vs open tasks (including `@starred` tasks created by Code.js) **plus tasks completed in the last 3 days**; a match on a completed task sets `dupTaskDone` and the chip "Possibly done" (accept still comments on it; the UI suggests dismiss, or `u` + accept when it is new) → **queue only** (never direct). Route project by recipient address (`To:` alex@gr-oss.io → GR, etc.) + LLM.
 - Store filtered summary counts in kv `inbox.lastFiltered` for the triage UI footer.
 
 ## Slack (`runSlack`, every 10 min)

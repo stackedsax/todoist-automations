@@ -22,7 +22,9 @@ const Todoist = {
   MACHINE_RE_: /<!--\s*ta:(\{.*?\})\s*-->/g,
   LABELS: ['meeting', 'from-email', 'from-slack', 'waiting', 'check'],
 
-  mem_: { projects: null, sections: {}, openTasks: {}, labels: null },
+  mem_: { projects: null, sections: {}, openTasks: {}, labels: null, completed: null },
+  /** Days of completed tasks completedTasks() fetches by default. */
+  COMPLETED_DAYS: 7,
 
   /** Clear in-memory caches (and CacheService entries when `all`). */
   resetCache(all) {
@@ -32,7 +34,7 @@ const Todoist = {
       (Todoist.mem_.projects || []).forEach(function (p) { keys.push('todoist.sections.' + p.id); });
       c.removeAll(keys);
     }
-    Todoist.mem_ = { projects: null, sections: {}, openTasks: {}, labels: null };
+    Todoist.mem_ = { projects: null, sections: {}, openTasks: {}, labels: null, completed: null };
   },
 
   // ---------------------------------------------------------------- transport
@@ -332,6 +334,54 @@ const Todoist = {
       const m = Todoist.parseMachineLine(t.description);
       return m && m.key === key;
     }) || null;
+  },
+
+  /**
+   * Tasks completed in the last `days` days (default COMPLETED_DAYS), across all projects, each
+   * tagged `completed: true` and `projectName` (routing key when the project is one of ours).
+   * GET /tasks/completed/by_completion_date pages with `items` + `next_cursor`; since/until are
+   * required. Fetched once per run (for the widest window asked) and filtered per call.
+   * https://developer.todoist.com/api/v1/#tag/Tasks/operation/get_completed_tasks_by_completion_date_api_v1_tasks_completed_by_completion_date_get
+   */
+  completedTasks(days) {
+    const d = Math.max(1, Number(days) || Todoist.COMPLETED_DAYS);
+    const until = Util.now();
+    const since = Util.addDays(until, -d);
+    const cache = Todoist.mem_.completed;
+    if (!cache || cache.days < d) {
+      const out = [];
+      let cursor = null;
+      for (let page = 0; page < 50; page++) {
+        const q = { since: since.toISOString(), until: until.toISOString(), limit: Todoist.PAGE_LIMIT };
+        if (cursor) q.cursor = cursor;
+        const res = Todoist.api('get', '/tasks/completed/by_completion_date', { query: q });
+        const rows = Array.isArray(res) ? res : ((res && (res.items || res.results)) || []);
+        rows.forEach(function (t) { if (t && t.id !== undefined && t.id !== null) out.push(t); });
+        cursor = (!Array.isArray(res) && res && res.next_cursor) || null;
+        if (!cursor) break;
+      }
+      const names = Todoist.projectKeys_();
+      out.forEach(function (t) {
+        t.completed = true;
+        t.projectName = names[String(t.project_id)] || t.projectName || null;
+      });
+      Todoist.mem_.completed = { days: d, tasks: out };
+    }
+    const cutoff = since.getTime();
+    return Todoist.mem_.completed.tasks.filter(function (t) {
+      const at = t.completed_at ? new Date(t.completed_at) : null;
+      return !at || isNaN(at.getTime()) || at.getTime() >= cutoff;
+    });
+  },
+
+  /** {projectId: routingKey} for the projects openTasks() covers. */
+  projectKeys_() {
+    const map = {};
+    ['GR', 'ISC', 'Me', 'SG', 'Inbox', 'Waiting'].forEach(function (k) {
+      const pid = Todoist.projectId(k);
+      if (pid) map[String(pid)] = k;
+    });
+    return map;
   },
 
   /** https://app.todoist.com/app/task/<id> */

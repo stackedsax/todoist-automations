@@ -92,8 +92,11 @@ const Dedupe = {
       if (blocked.titles[Util.normalizeTitle(text)]) return;
       const s = Dedupe.similarity(item.title, text);
       if (!s.match) return;
-      if (!best || s.score > best.score || (s.score === best.score && s.jaccard > best.jaccard)) {
-        best = { taskId: id, title: String(t.content || ''), score: s.score, jaccard: s.jaccard, containment: s.containment };
+      // Ties go to an open task over a completed one.
+      const better = !best || s.score > best.score ||
+        (s.score === best.score && (s.jaccard > best.jaccard || (s.jaccard === best.jaccard && best.completed && !t.completed)));
+      if (better) {
+        best = { taskId: id, title: String(t.content || ''), score: s.score, jaccard: s.jaccard, containment: s.containment, completed: !!t.completed };
       }
     });
     return best;

@@ -903,6 +903,13 @@ describe('TriageUI.html', () => {
     expect(html).toContain('safe-area-inset-bottom');
   });
 
+  test('"Possibly done" chip and wording for matches on completed tasks; starred filter reason label', () => {
+    expect(script).toContain('i.dupTaskDone?"Possibly done":"Possible duplicate"');
+    expect(script).toContain('c==="Possibly done"');
+    expect(script).toContain('Comment on the completed task');
+    expect(script).toContain('starred:"already starred into Todoist"');
+  });
+
   test('filtered-emails footer, loading and empty states', () => {
     expect(script).toContain('renderFiltered');
     expect(script).toContain('Filtered out before you saw them');

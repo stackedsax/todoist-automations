@@ -82,6 +82,7 @@ function setup(opts) {
   const T = ctx.Todoist;
   T.sectionCatalogue = jest.fn(() => JSON.parse(JSON.stringify(CATALOGUE)));
   T.openTasks = jest.fn(() => (o.openTasks || []).slice());
+  T.completedTasks = jest.fn(() => (o.closedTasks || []).slice());
   T.createTask = jest.fn(() => { throw new Error('Inbox must never create tasks'); });
   const items = Object.assign({
     th_gr: [item()],
@@ -211,7 +212,7 @@ describe('runInboxSweep', () => {
     const stats = ctx.runInboxSweep();
     expect(gmail.search.mock.calls[0]).toEqual([QUERY, 0, 100]);
     expect(stats).toMatchObject({ seen: 9, filtered: 5, candidates: 4, overflow: 0, errors: 0 });
-    expect(stats.byReason).toEqual({ replied: 1, calendar: 1, noreply: 1, receipt: 1, mailing_list: 1 });
+    expect(stats.byReason).toEqual({ replied: 1, calendar: 1, noreply: 1, receipt: 1, mailing_list: 1, starred: 0 });
     const kv = ctx.Store.kvGet('inbox.lastFiltered');
     expect(kv.count).toBe(5);
     expect(kv.byReason.mailing_list).toBe(1);
@@ -288,6 +289,42 @@ describe('runInboxSweep', () => {
     b.ctx.Store.feedbackAdd({ type: 'not_duplicate', queueId: qid, title: 'Review the C++ clipboard design doc', detail: { taskId: '777' } });
     b.ctx.runInboxSweep();
     expect(b.ctx.Store.queueList().find(x => x.sourceKey === 'gmail:th_gr').dupTaskId).toBeNull();
+  });
+
+  test('a thread Alex already starred (open task carries gmail-star:<messageId>) is filtered as "starred", not queued', () => {
+    const open = [{ id: '900', content: 'C++ clipboard design doc @starred', projectName: 'Inbox', description: 'x\n<!-- ta:{"key":"gmail-star:m_gr1"} -->' }];
+    const { ctx } = setup({ openTasks: open });
+    ctx.runInboxSweep();
+    expect(ctx.Store.queueList().find(x => x.sourceKey === 'gmail:th_gr')).toBeUndefined();
+    expect(ctx.Store.kvGet('inbox.lastFiltered').byReason.starred).toBe(1);
+    const led = ctx.Store.ledgerGet('gmail:th_gr:m_gr1');
+    expect(led).toMatchObject({ outcome: 'nothing' });
+    expect(led.note).toBe('filtered: starred');
+    // Other threads still flow through.
+    expect(ctx.Store.queueList().some(x => x.sourceKey === 'gmail:th_isc')).toBe(true);
+  });
+
+  test('a starred thread whose task was completed in the last 7 days is still skipped', () => {
+    const closed = [{ id: '901', content: 'C++ clipboard design doc @starred', completed: true, completed_at: '2026-09-27T23:00:00Z', description: '<!-- ta:{"key":"gmail-star:m_gr1"} -->' }];
+    const { ctx } = setup({ closedTasks: closed });
+    ctx.runInboxSweep();
+    expect(ctx.Todoist.completedTasks).toHaveBeenCalledWith(7);
+    expect(ctx.Store.queueList().find(x => x.sourceKey === 'gmail:th_gr')).toBeUndefined();
+    expect(ctx.Store.kvGet('inbox.lastFiltered').byReason.starred).toBe(1);
+  });
+
+  test('a fuzzy match on a recently completed task is queued as "Possibly done" (dupTaskDone)', () => {
+    const closed = [{ id: '902', content: 'Review the C++ clipboard design doc', completed: true, completed_at: '2026-09-27T23:00:00Z', projectName: 'GR' }];
+    const { ctx } = setup({ closedTasks: closed });
+    ctx.runInboxSweep();
+    const q = ctx.Store.queueList().find(x => x.sourceKey === 'gmail:th_gr');
+    expect(q).toMatchObject({ dupTaskId: '902', dupTaskTitle: 'Review the C++ clipboard design doc', dupTaskDone: true });
+    expect(q.chips).toContain('Possibly done');
+    expect(ctx.Todoist.completedTasks).toHaveBeenCalledWith(3);
+    // An open match is preferred over a completed one when both match equally.
+    const both = setup({ closedTasks: closed, openTasks: [{ id: '903', content: 'Review the C++ clipboard design doc', projectName: 'GR' }] });
+    both.ctx.runInboxSweep();
+    expect(both.ctx.Store.queueList().find(x => x.sourceKey === 'gmail:th_gr')).toMatchObject({ dupTaskId: '903', dupTaskDone: false });
   });
 
   test('passes recent dismissals to the extractor as negative examples', () => {

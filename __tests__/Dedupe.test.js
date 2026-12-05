@@ -130,6 +130,17 @@ describe('Dedupe.matchTask', () => {
     { id: '104', content: 'Mihailo Marinkovic: Share the C++ build instructions' }
   ];
 
+  test('completed tasks match too and carry completed: true; ties prefer the open task', () => {
+    const ctx = setup();
+    const done = { id: '201', content: 'Send the Last Mile HPC deck to Jon Stumpf', completed: true };
+    const m = ctx.Dedupe.matchTask({ title: 'Send Last Mile HPC deck to Jon' }, [done]);
+    expect(m).toMatchObject({ taskId: '201', completed: true });
+    const tie = ctx.Dedupe.matchTask({ title: 'Send Last Mile HPC deck to Jon' }, [done, tasks[0]]);
+    expect(tie).toMatchObject({ taskId: '101', completed: false });
+    const tie2 = ctx.Dedupe.matchTask({ title: 'Send Last Mile HPC deck to Jon' }, [tasks[0], done]);
+    expect(tie2.taskId).toBe('101');
+  });
+
   test('token Jaccard >= 0.5 matches', () => {
     const ctx = setup();
     const m = ctx.Dedupe.matchTask({ title: 'Send Last Mile HPC deck to Jon' }, tasks);

@@ -53,6 +53,13 @@ function fakeTodoist(mocks, opts) {
     return respond.json(l);
   });
   U.__on('GET', BASE + '/tasks', req => page(state.tasks.filter(t => t.project_id === req.query.project_id), req, o.pageSize));
+  U.__on('GET', BASE + '/tasks/completed/by_completion_date', req => {
+    state.completedCalls = (state.completedCalls || []).concat([req.query]);
+    const start = req.query.cursor ? +req.query.cursor : 0;
+    const n = o.pageSize || 50;
+    const all = o.completed || [];
+    return respond.json({ items: all.slice(start, start + n), next_cursor: start + n < all.length ? String(start + n) : null });
+  });
   U.__on('POST', BASE + '/tasks', req => {
     const t = Object.assign({ id: String(state.nextId++), section_id: null, labels: [] }, req.json);
     if (!t.project_id) t.project_id = 'p_inbox';
@@ -229,6 +236,30 @@ describe('tasks', () => {
     const { T } = setup();
     expect(() => T.createTask({ content: '' })).toThrow(/content required/);
     expect(() => T.createTask({ content: 'x', projectName: 'Nope' })).toThrow(/project not found: Nope/);
+  });
+
+  test('completedTasks: since/until window, items + next_cursor paging, tagged completed/projectName, cached, filtered per call', () => {
+    const completed = [
+      { id: 'c1', content: 'Done today', project_id: 'p_gr', completed_at: '2026-09-28T10:00:00Z' },
+      { id: 'c2', content: 'Done two days ago', project_id: 'p_me', completed_at: '2026-09-26T10:00:00Z' },
+      { id: 'c3', content: 'Done six days ago', project_id: 'p_other', completed_at: '2026-09-22T10:00:00Z' }
+    ];
+    const { T, ctx, state } = setup({ completed, pageSize: 2 });
+    ctx.Util.now = () => new Date('2026-09-28T12:00:00Z');
+    const week = T.completedTasks();
+    expect(week.map(t => t.id)).toEqual(['c1', 'c2', 'c3']);
+    expect(week[0]).toMatchObject({ completed: true, projectName: 'GR' });
+    expect(week[1].projectName).toBe('Me');
+    expect(week[2].projectName).toBeNull();
+    expect(state.completedCalls.length).toBe(2);
+    expect(state.completedCalls[0]).toMatchObject({ since: '2026-09-21T12:00:00.000Z', until: '2026-09-28T12:00:00.000Z' });
+    expect(state.completedCalls[1].cursor).toBe('2');
+    // Narrower window reuses the cache and filters by completed_at.
+    expect(T.completedTasks(3).map(t => t.id)).toEqual(['c1', 'c2']);
+    expect(state.completedCalls.length).toBe(2);
+    // A wider window refetches.
+    T.completedTasks(14);
+    expect(state.completedCalls.length).toBe(4);
   });
 
   test('openTasks across default projects (skips missing Waiting), paginated, cached per run, tagged', () => {
