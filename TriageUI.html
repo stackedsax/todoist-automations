@@ -40,7 +40,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font
 header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px}
 h1{font-size:20px;font-weight:600;margin:0;letter-spacing:-.01em}
 .sub{color:var(--ink3);font-size:13px;margin-top:2px}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px 14px;margin-bottom:10px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.sortbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--ink3)}
+select.sort{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--panel);color:var(--ink2);min-height:32px;cursor:pointer}
+.grp{padding:7px 12px 3px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);background:var(--bg);border-bottom:1px solid var(--line)}
+.grp.warn{color:var(--warn)}
 .tab{border:1px solid var(--line);background:var(--panel);color:var(--ink2);padding:5px 10px;border-radius:999px;font:inherit;font-size:13px;cursor:pointer;min-height:32px}
 .tab[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .tab .n{font-family:var(--mono);font-size:11px;margin-left:4px;opacity:.75}
@@ -132,7 +137,10 @@ a{color:var(--accent)}
   </header>
 
   <div id="warn"></div>
-  <div class="tabs" id="tabs" role="toolbar" aria-label="Filter by source"></div>
+  <div class="bar">
+    <div class="tabs" id="tabs" role="toolbar" aria-label="Filter by source"></div>
+    <div class="sortbar" id="sortbar" role="toolbar" aria-label="Sort"></div>
+  </div>
 
   <div class="grid">
     <div>
@@ -147,6 +155,8 @@ a{color:var(--accent)}
   <span><kbd>j</kbd>/<kbd>k</kbd> move</span>
   <span><kbd>x</kbd> select</span>
   <span><kbd>h</kbd>/<kbd>l</kbd> tabs</span>
+  <span><kbd>g</kbd> sort</span>
+  <span><kbd>c</kbd> uncertain last</span>
   <span><kbd>a</kbd> accept</span>
   <span><kbd>1</kbd>–<kbd>4</kbd> GR · ISC · Me · SG</span>
   <span><kbd>s</kbd> section/project</span>
@@ -176,6 +186,17 @@ var DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], MONTHS=["Jan","Feb","Mar",
 var items=[], sections={GR:[],ISC:[],Me:[],SG:[]}, filtered=null;
 var state="loading", loadError="";
 var filter="all", cursor=0, selected={}, undoStack=[], editing=false, overlay=null, showFiltered=false, sheetOpen=false;
+// Sort order and the "uncertain last" toggle, remembered in this browser (localStorage may be
+// unavailable inside the Apps Script iframe on some browsers; then they reset on reload).
+var SORTS=[["time","Time"],["origin","Origin"],["dest","Section/project"],["source","Source"],["due","Due date"]];
+var SRC_ORDER=["meeting","email","slack","system"];
+var view=loadView();
+function loadView(){
+  var v={sort:"time",uncertainLast:false};
+  try{ var s=JSON.parse(localStorage.getItem("yesno.view")||"{}")||{}; if(SORTS.some(function(x){return x[0]===s.sort}))v.sort=s.sort; v.uncertainLast=!!s.uncertainLast; }catch(e){}
+  return v;
+}
+function saveView(){ try{localStorage.setItem("yesno.view",JSON.stringify(view))}catch(e){} }
 
 function $(s){return document.querySelector(s)}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -243,12 +264,49 @@ function destHTML(i){
   return '<span class="dest"><span class="dot" style="background:'+col+'"></span>'+esc(destText(i))+'</span>';
 }
 function pending(){return items.filter(function(i){return i.status==="pending"})}
+/** Low confidence, possible duplicate or possibly done: the chips that call for a second look. */
+function isUncertain(i){return isDup(i)||i.confidence==="low"}
+/** Group heading for the current sort ("" for time, which has no groups). */
+function groupOf(i){
+  if(view.sort==="origin")return i.origin||"No origin";
+  if(view.sort==="source")return (SRC[i.source]||{label:i.source||"Other"}).label;
+  if(view.sort==="dest")return isWaiting(i)?"Waiting on others":isDup(i)?"Comment on existing task":i.project?i.project+(i.section?" › "+i.section:""):"Inbox";
+  if(view.sort==="due")return i.due?"Due "+dayLabel(i.due):"No due date";
+  return "";
+}
+/** Fixed order of groups where one exists; ties fall back to first appearance or the label. */
+function groupRank(i){
+  if(view.sort==="source"){var r=SRC_ORDER.indexOf(i.source);return r<0?9:r}
+  if(view.sort==="dest"){ if(isWaiting(i))return 90; if(isDup(i))return 80; if(!i.project)return 70; var p=QUICK.indexOf(i.project); return p<0?60:p }
+  if(view.sort==="due")return i.due?0:1;
+  return 0;
+}
+/** Time (oldest first) is the base order and the tie-break inside every group; uncertain last is an outer partition. */
+function ordered(list){
+  var byTime=function(a,b){return String(a.createdAt||"").localeCompare(String(b.createdAt||""))||String(a.id).localeCompare(String(b.id))};
+  var out=list.slice().sort(byTime);
+  if(view.sort!=="time"){
+    var first={}; out.forEach(function(i,n){var g=groupOf(i); if(first[g]===undefined)first[g]=n});
+    out.sort(function(a,b){
+      var ra=groupRank(a), rb=groupRank(b); if(ra!==rb)return ra-rb;
+      var ga=groupOf(a), gb=groupOf(b);
+      if(ga!==gb){
+        if(view.sort==="due")return String(a.due).localeCompare(String(b.due));
+        if(view.sort==="dest")return ga.localeCompare(gb);
+        return first[ga]-first[gb];
+      }
+      return byTime(a,b);
+    });
+  }
+  if(view.uncertainLast)out.sort(function(a,b){return (isUncertain(a)?1:0)-(isUncertain(b)?1:0)});
+  return out;
+}
 function visible(){
-  return pending().filter(function(i){
+  return ordered(pending().filter(function(i){
     if(filter==="all")return true;
     if(filter==="waiting")return isWaiting(i);
     return i.source===filter;
-  });
+  }));
 }
 function byId(id){for(var n=0;n<items.length;n++)if(items[n].id===id)return items[n];return null}
 function replaceItem(fresh){
@@ -278,6 +336,30 @@ function renderTabs(){
   $("#tabs").innerHTML=state!=="ready"?"":defs.map(function(d){return '<button class="tab" type="button" data-f="'+d[0]+'" aria-pressed="'+(filter===d[0])+'">'+d[1]+'<span class="n">'+d[2]+'</span></button>'}).join("");
   Array.prototype.forEach.call($("#tabs").querySelectorAll(".tab"),function(b){b.onclick=function(){filter=b.getAttribute("data-f");cursor=0;b.blur();render()}});
 }
+function renderSort(){
+  var S=$("#sortbar");
+  if(state!=="ready"){S.innerHTML="";return}
+  S.innerHTML='<label>Sort <select class="sort" id="sortsel" aria-label="Sort by">'+SORTS.map(function(s){return '<option value="'+s[0]+'"'+(view.sort===s[0]?" selected":"")+'>'+s[1]+'</option>'}).join("")+'</select></label>'+
+    '<button class="tab" type="button" id="uncertain" aria-pressed="'+view.uncertainLast+'" title="Move low-confidence and possible-duplicate suggestions to the bottom">Uncertain last</button>';
+  $("#sortsel").onchange=function(){var s=this.value;this.blur();setSort(s)};
+  $("#uncertain").onclick=function(){this.blur();toggleUncertain()};
+}
+/** Re-order while keeping the cursor on the same suggestion. */
+function keepCursor(change){
+  var v=visible(), id=v[cursor]?v[cursor].id:null;
+  change();
+  var nv=visible(), n=-1; for(var k=0;k<nv.length;k++)if(nv[k].id===id)n=k;
+  cursor=n<0?0:n; render();
+}
+function setSort(s){ if(!SORTS.some(function(x){return x[0]===s}))return; keepCursor(function(){view.sort=s;saveView()}); }
+function cycleSort(){
+  var i=SORTS.map(function(s){return s[0]}).indexOf(view.sort), next=SORTS[(i+1)%SORTS.length];
+  setSort(next[0]); toast("Sorted by "+next[1].toLowerCase());
+}
+function toggleUncertain(){
+  keepCursor(function(){view.uncertainLast=!view.uncertainLast;saveView()});
+  toast(view.uncertainLast?"Uncertain suggestions moved to the bottom":"Uncertain suggestions back in order");
+}
 function renderList(){
   var L=$("#list");
   L.setAttribute("aria-busy",state==="loading"?"true":"false");
@@ -299,8 +381,12 @@ function renderList(){
       (any?"Other tabs still have suggestions.":"New suggestions appear here after the next meeting, email or Slack run."))+'</div></div>';
     return;
   }
+  var lastG=null, uncertainN=view.uncertainLast?v.filter(isUncertain).length:0, uncertainHead=false;
   L.innerHTML=v.map(function(i,idx){
-    return '<div class="row'+(idx===cursor?" cur":"")+(i._busy?" busy":"")+'" role="option" aria-selected="'+(idx===cursor)+'" data-idx="'+idx+'">'+
+    var head="";
+    if(uncertainN&&!uncertainHead&&idx>0&&isUncertain(i)){uncertainHead=true;lastG=null;head+='<div class="grp warn">Needs a look · '+uncertainN+'</div>'}
+    var g=groupOf(i); if(g&&g!==lastG){lastG=g;head+='<div class="grp">'+esc(g)+'</div>'}
+    return head+'<div class="row'+(idx===cursor?" cur":"")+(i._busy?" busy":"")+'" role="option" aria-selected="'+(idx===cursor)+'" data-idx="'+idx+'">'+
       '<input type="checkbox" aria-label="Select" '+(selected[i.id]?"checked":"")+'>'+
       '<span class="ico" title="'+esc((SRC[i.source]||{label:i.source}).label)+'">'+esc((SRC[i.source]||{ico:"?"}).ico)+'</span>'+
       '<div style="min-width:0"><div class="ttl">'+esc(i.title)+'</div>'+
@@ -383,7 +469,7 @@ function renderFiltered(){
   }
   $("#ftoggle").onclick=function(){showFiltered=!showFiltered;renderFiltered()};
 }
-function render(){renderHeader();renderTabs();renderList();renderDetail();renderFiltered()}
+function render(){renderHeader();renderTabs();renderSort();renderList();renderDetail();renderFiltered()}
 
 // ---------------------------------------------------------------- toast
 var toastTimer=null;
@@ -587,7 +673,7 @@ function askOwner(t){
   inp.focus();
 }
 function openHelp(){
-  var rows=[["j / k","Next / previous suggestion"],["h / l","Previous / next tab (also [ ] and the arrow keys)"],["x","Select (actions apply to all selected)"],["a","Accept into the suggested project and section"],["1 2 3 4","Change project to GR, ISC, Me or SG"],["s","Pick the section and project (type to filter)"],["w","Park in Waiting on others"],["d","Dismiss, like Gmail's archive (feeds back to reduce noise)"],["u","Not a duplicate: create a new task instead of a comment"],["o","Open the original email, thread or note"],["e or Enter","Edit the task wording"],["z","Undo"],["f","Show what was filtered out"],["Esc","Clear selection, or close this"],["?","This help"]];
+  var rows=[["j / k","Next / previous suggestion"],["h / l","Previous / next tab (also [ ] and the arrow keys)"],["g","Cycle the sort: time, origin, section/project, source, due date"],["c","Uncertain last: low confidence and possible duplicates sink to the bottom"],["x","Select (actions apply to all selected)"],["a","Accept into the suggested project and section"],["1 2 3 4","Change project to GR, ISC, Me or SG"],["s","Pick the section and project (type to filter)"],["w","Park in Waiting on others"],["d","Dismiss, like Gmail's archive (feeds back to reduce noise)"],["u","Not a duplicate: create a new task instead of a comment"],["o","Open the original email, thread or note"],["e or Enter","Edit the task wording"],["z","Undo"],["f","Show what was filtered out"],["Esc","Clear selection, or close this"],["?","This help"]];
   $("#layer").innerHTML='<div class="overlay" id="ov"><div class="picker help" role="dialog" aria-label="Keyboard shortcuts"><div style="padding:12px 14px;font-weight:600">Keyboard shortcuts</div><table>'+rows.map(function(r){return '<tr><td><kbd>'+r[0]+'</kbd></td><td>'+r[1]+'</td></tr>'}).join("")+'</table></div></div>';
   overlay="help"; $("#ov").onclick=closeOverlay;
 }
@@ -602,7 +688,7 @@ document.addEventListener("keydown",function(e){
     return;
   }
   if(e.metaKey||e.ctrlKey||e.altKey)return;
-  var tag=(e.target.tagName||"").toLowerCase(); if((tag==="input"&&e.target.type!=="checkbox")||tag==="textarea"||e.target.isContentEditable)return;
+  var tag=(e.target.tagName||"").toLowerCase(); if((tag==="input"&&e.target.type!=="checkbox")||tag==="textarea"||tag==="select"||e.target.isContentEditable)return;
   if(state!=="ready")return;
   var v=visible(), k=e.key;
   var handled=function(){e.preventDefault()};
@@ -611,6 +697,8 @@ document.addEventListener("keydown",function(e){
   else if(k==="x"){handled(); if(v[cursor])toggleSel(v[cursor].id)}
   else if(k==="h"||k==="["||k==="ArrowLeft"){handled();stepTab(-1)}
   else if(k==="l"||k==="]"||k==="ArrowRight"){handled();stepTab(1)}
+  else if(k==="g"){handled();cycleSort()}
+  else if(k==="c"){handled();toggleUncertain()}
   else if(k==="a"){handled();act("accept")}
   else if(k==="u"){handled();act("undup")}
   else if(k==="d"){handled();act("dismiss")}

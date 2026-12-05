@@ -171,10 +171,14 @@ Select **`installTriggers`** › **Run**. You can run it as often as you like. E
 
 Open the `/exec` URL. It shows pending suggestions with their source, the quote they came from, the reason they were suggested, the suggested project and section, and any possible duplicate. Changes appear on screen straight away and roll back with an error toast if the server call fails. On a phone, tap a row to open its details and use the buttons.
 
+The list is oldest-first by default. The **Sort** picker groups it by origin (the meeting, sender or channel), by section/project, by source or by due date, with group headings and time order inside each group. **Uncertain last** moves low-confidence and possible-duplicate suggestions below a "Needs a look" divider whatever the sort. Both choices are remembered in the browser.
+
 | Key | Action |
 |---|---|
 | `j` / `k` | move down / up |
 | `h` / `l` | previous / next tab (also `[` `]` and the arrow keys) |
+| `g` | cycle the sort: time (default), origin, section/project, source, due date |
+| `c` | uncertain last: low-confidence and possible-duplicate suggestions sink to the bottom |
 | `x` | select (multi-select for bulk actions) |
 | `a` | accept (create the task, or comment on the duplicate) |
 | `1` `2` `3` `4` | set project GR / ISC / Me / SG |

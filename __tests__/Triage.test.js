@@ -882,8 +882,8 @@ describe('TriageUI.html', () => {
     expect(html).not.toMatch(/Jon Stumpf|Vaish/);
   });
 
-  test('exact keymap: j k h l x a 1-4 s w d u o e Enter z Esc ? f, and no v key', () => {
-    ['j', 'k', 'h', 'l', '[', ']', 'x', 'a', 's', 'w', 'd', 'u', 'o', 'e', 'Enter', 'z', '?', 'f', '1', '2', '3', '4']
+  test('exact keymap: j k h l g c x a 1-4 s w d u o e Enter z Esc ? f, and no v key', () => {
+    ['j', 'k', 'h', 'l', '[', ']', 'g', 'c', 'x', 'a', 's', 'w', 'd', 'u', 'o', 'e', 'Enter', 'z', '?', 'f', '1', '2', '3', '4']
       .forEach(k => expect(script).toContain('k==="' + k + '"'));
     expect(script).toContain('e.key==="Escape"');
     expect(script).not.toMatch(/k===["']v["']/);
@@ -895,6 +895,96 @@ describe('TriageUI.html', () => {
     expect(script).toContain('function stepTab(d)');
     // Clicked tabs and buttons give up focus so Enter edits rather than re-clicking them.
     expect(script).toContain('cursor=0;b.blur();render()');
+  });
+
+  describe('sort picker and "uncertain last"', () => {
+    // Evaluate the page's model helpers with a given view and item list (no DOM needed).
+    function model(view, items) {
+      const consts = script.slice(script.indexOf('var COLORS='), script.indexOf('var items='));
+      const viewVars = script.slice(script.indexOf('var SORTS='), script.indexOf('var view=loadView()'));
+      const dayLabel = script.slice(script.indexOf('function dayLabel('), script.indexOf('function server('));
+      const esc = script.slice(script.indexOf('function esc('), script.indexOf('function $('));
+      const helpers = script.slice(
+        script.indexOf('// ---------------------------------------------------------------- model helpers'),
+        script.indexOf('// ---------------------------------------------------------------- rendering')
+      );
+      const factory = new Function('view', 'items',
+        'var filter="all", selected={};' + consts + viewVars + esc + dayLabel + helpers +
+        'return {ordered:ordered, groupOf:groupOf, isUncertain:isUncertain, visible:visible, SORTS:SORTS};');
+      return factory(Object.assign({ sort: 'time', uncertainLast: false }, view), items);
+    }
+    const t = (n) => '2026-12-0' + n + 'T10:00:00.000Z';
+    const base = [
+      { id: 'a', status: 'pending', createdAt: t(3), source: 'email', origin: 'Bob', project: 'ISC', section: 'Ops', confidence: 'high' },
+      { id: 'b', status: 'pending', createdAt: t(1), source: 'meeting', origin: 'Standup', project: 'GR', section: 'Platform', confidence: 'low' },
+      { id: 'c', status: 'pending', createdAt: t(2), source: 'meeting', origin: 'Standup', project: 'GR', section: 'Hiring', confidence: 'high', due: '2026-12-09' },
+      { id: 'd', status: 'pending', createdAt: t(4), source: 'slack', origin: '#ops', project: null, confidence: 'high', due: '2026-12-06' },
+      { id: 'e', status: 'pending', createdAt: t(5), source: 'system', origin: 'Check', project: 'Me', confidence: 'high', dupTaskId: '9' },
+      { id: 'f', status: 'pending', createdAt: t(6), source: 'email', origin: 'Bob', project: 'Waiting', kind: 'waiting', confidence: 'high' },
+      { id: 'g', status: 'accepted', createdAt: t(0), source: 'email', origin: 'Zed', project: 'SG', confidence: 'high' }
+    ];
+    const ids = (list) => list.map((i) => i.id).join('');
+
+    test('offers time, origin, section/project, source and due date', () => {
+      expect(model({}, []).SORTS.map((s) => s[0])).toEqual(['time', 'origin', 'dest', 'source', 'due']);
+      expect(script).toContain('id="sortsel"');
+      expect(script).toContain('id="uncertain"');
+      expect(script).toContain('localStorage.setItem("yesno.view"');
+    });
+
+    test('time: oldest first, pending only, no group headings', () => {
+      const m = model({}, base);
+      expect(ids(m.visible())).toBe('bcadef');
+      expect(m.groupOf(base[0])).toBe('');
+    });
+
+    test('origin: groups in order of first appearance, time inside each group', () => {
+      const m = model({ sort: 'origin' }, base);
+      expect(ids(m.visible())).toBe('bcafde');
+      expect(m.groupOf(base[1])).toBe('Standup');
+      expect(m.groupOf({ origin: '' })).toBe('No origin');
+    });
+
+    test('section/project: GR, ISC, Me, SG, Inbox, duplicate comments, then waiting; sections alphabetical', () => {
+      const m = model({ sort: 'dest' }, base);
+      expect(ids(m.visible())).toBe('cbadef');
+      expect(m.groupOf(base[2])).toBe('GR › Hiring');
+      expect(m.groupOf(base[3])).toBe('Inbox');
+      expect(m.groupOf(base[4])).toBe('Comment on existing task');
+      expect(m.groupOf(base[5])).toBe('Waiting on others');
+    });
+
+    test('source: meetings, email, Slack, checks', () => {
+      const m = model({ sort: 'source' }, base);
+      expect(ids(m.visible())).toBe('bcafde');
+      expect(m.groupOf(base[3])).toBe('Slack');
+    });
+
+    test('due date: soonest first, undated after', () => {
+      const m = model({ sort: 'due' }, base);
+      expect(ids(m.visible())).toBe('dcbaef');
+      expect(m.groupOf(base[3])).toBe('Due Sun 6 Dec');
+      expect(m.groupOf(base[0])).toBe('No due date');
+    });
+
+    test('uncertain last: low confidence and duplicates sink to the bottom, order kept inside each half', () => {
+      const m = model({ uncertainLast: true }, base);
+      expect(ids(m.visible())).toBe('cadfbe');
+      expect(m.isUncertain(base[1])).toBe(true);
+      expect(m.isUncertain(base[4])).toBe(true);
+      expect(m.isUncertain(base[0])).toBe(false);
+      const grouped = model({ sort: 'origin', uncertainLast: true }, base);
+      expect(ids(grouped.visible())).toBe('cafdbe');
+    });
+
+    test('the list renders group headings and a "Needs a look" divider; the cursor follows the item', () => {
+      expect(script).toContain('<div class="grp">');
+      expect(script).toContain('Needs a look · ');
+      expect(script).toContain('function keepCursor(change)');
+      expect(script).toContain('k==="g"){handled();cycleSort()}');
+      expect(script).toContain('k==="c"){handled();toggleUncertain()}');
+      expect(script).toContain('tag==="select"');
+    });
   });
 
   test('both themes via prefers-color-scheme tokens; phone layout', () => {
