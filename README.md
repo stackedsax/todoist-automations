@@ -1,4 +1,4 @@
-# Todoist Automations
+# yesno-todoist
 
 [![CI](https://github.com/stackedsax/yesno-todoist/workflows/CI/badge.svg)](https://github.com/stackedsax/yesno-todoist/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/stackedsax/yesno-todoist/workflows/CodeQL/badge.svg)](https://github.com/stackedsax/yesno-todoist/actions/workflows/codeql.yml)
