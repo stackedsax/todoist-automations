@@ -4,7 +4,6 @@ const { loadGas } = require('./helpers/gas');
 const { respond } = require('./helpers/mocks');
 
 const BASE = 'https://api.todoist.com/api/v1';
-const BASE_RE = BASE.replace(/[./]/g, '\\$&'); // BASE with regex metacharacters escaped
 const FILES = ['Config.js', 'Util.js', 'Http.js', 'Store.js', 'Todoist.js', 'Route.js', 'Waiting.js', 'Triage.js'];
 const NOW = new Date('2026-09-28T17:00:00Z'); // Mon 10:00 America/Los_Angeles
 const PROPS = { TODOIST_API_TOKEN: 't', ANTHROPIC_API_KEY: 'k', CLAUDE_MODEL: 'claude-test', GRANOLA_API_KEY: 'grn' };
@@ -61,7 +60,7 @@ function fakeTodoist(mocks, opts) {
     state.tasks.push(t);
     return respond.json(t);
   });
-  U.__on('DELETE', new RegExp('^' + BASE_RE + '/tasks/[^/?]+$'), req => {
+  U.__on('DELETE', /^https:\/\/api\.todoist\.com\/api\/v1\/tasks\/[^/?]+$/, req => {
     const id = decodeURIComponent(req.url.split('/tasks/')[1]);
     const t = state.tasks.find(x => x.id === id && !x.deleted);
     if (!t) return respond.status(404, 'Task not found');
@@ -76,7 +75,7 @@ function fakeTodoist(mocks, opts) {
     state.comments.push(c);
     return respond.json(c);
   });
-  U.__on('DELETE', new RegExp('^' + BASE_RE + '/comments/[^/?]+$'), req => {
+  U.__on('DELETE', /^https:\/\/api\.todoist\.com\/api\/v1\/comments\/[^/?]+$/, req => {
     const id = decodeURIComponent(req.url.split('/comments/')[1]);
     const c = state.comments.find(x => x.id === id && !x.deleted);
     if (!c) return respond.status(404, 'Comment not found');

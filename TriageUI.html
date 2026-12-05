@@ -461,7 +461,7 @@ function act(a){
   }
   else if(a==="undup"){
     var d=t.filter(function(i){return i.dupTaskId});
-    if(!d.length){toast("This one isn't flagged as a duplicate");return}
+    if(!d.length){toast("This one isn't flagged as a duplicate");return;}
     var toNot=!d[0].notDuplicate;
     runAction(d,"undup",function(){return {notDuplicate:toNot}},function(i){i.notDuplicate=toNot},
       toNot?"Not a duplicate: accepting will create a new task":"Flagged as a duplicate again",{closeSheet:false});
