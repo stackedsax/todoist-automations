@@ -36,7 +36,9 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.45;-webkit-text-size-adjust:100%}
-.wrap{max-width:1180px;margin:0 auto;padding-inline:16px;padding-block:18px 90px}
+:root{--legend-h:0px}
+/* --legend-h is the measured height of the fixed legend (it wraps to two lines on narrower windows). */
+.wrap{max-width:1180px;margin:0 auto;padding-inline:16px;padding-block:18px calc(var(--legend-h) + 18px)}
 header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px}
 h1{font-size:20px;font-weight:600;margin:0;letter-spacing:-.01em}
 .sub{color:var(--ink3);font-size:13px;margin-top:2px}
@@ -73,7 +75,7 @@ select.sort{font:inherit;font-size:13px;border:1px solid var(--line);border-radi
 .skel i{display:block;height:10px;border-radius:4px;background:var(--muted);margin:5px 0}
 @media (prefers-reduced-motion:no-preference){.skel i{animation:pulse 1.2s ease-in-out infinite}}
 @keyframes pulse{50%{opacity:.45}}
-.detail{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);max-height:calc(100vh - 24px);overflow:auto}
+.detail{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);max-height:calc(100vh - 24px - var(--legend-h));overflow:auto}
 .detail h2{font-size:16px;margin:4px 0 8px;font-weight:600;text-wrap:balance;word-break:break-word}
 .detail h2[contenteditable="true"]{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
 .dhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -114,7 +116,7 @@ a{color:var(--accent)}
 .opt{display:flex;gap:8px;align-items:center;padding:8px 14px;cursor:pointer;font-size:13.5px}
 .opt.on{background:var(--cursor)}
 .opt .p{color:var(--ink3)}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(56px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;font-size:13px;box-shadow:var(--shadow);z-index:30;max-width:calc(100% - 32px)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--legend-h) + 16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;font-size:13px;box-shadow:var(--shadow);z-index:30;max-width:calc(100% - 32px)}
 .toast.err{background:var(--errBg);color:var(--err);border:1px solid var(--err)}
 @media (max-width:640px){.toast{bottom:calc(16px + env(safe-area-inset-bottom,0px))}}
 .help table{width:100%;border-collapse:collapse;font-size:13px}
@@ -474,7 +476,7 @@ function renderFiltered(){
   }
   $("#ftoggle").onclick=function(){showFiltered=!showFiltered;renderFiltered()};
 }
-function render(){renderHeader();renderTabs();renderSort();renderList();renderDetail();renderFiltered()}
+function render(){renderHeader();renderTabs();renderSort();renderList();renderDetail();renderFiltered();if(typeof queueFit==="function")queueFit()}
 
 // ---------------------------------------------------------------- toast
 var toastTimer=null;
@@ -738,7 +740,25 @@ $("#refresh").onclick=function(){
   if(items.some(function(i){return i._busy})){toast("Still saving… refresh in a moment");return}
   load();
 };
-window.addEventListener("resize",function(){ if(!isMobile()&&sheetOpen){sheetOpen=false;renderDetail()} });
+window.addEventListener("resize",function(){ if(!isMobile()&&sheetOpen){sheetOpen=false;renderDetail()} queueFit(); });
+// Keep the detail pane, the page padding and the toast clear of the fixed legend. The pane is sticky,
+// so before the page has scrolled it sits below the header: its height is fitted from wherever its
+// top is right now, not from the stuck position, so its bottom never runs under the legend.
+var fitQueued=false;
+function fitPanes(){
+  fitQueued=false;
+  var l=$(".legend"), h=l?Math.ceil(l.getBoundingClientRect().height):0;
+  document.documentElement.style.setProperty("--legend-h",h+"px");
+  var d=$("#detail"); if(!d)return;
+  if(isMobile()){d.style.maxHeight="";return}
+  var top=Math.max(12,d.getBoundingClientRect().top);
+  d.style.maxHeight=Math.max(160,window.innerHeight-h-top-12)+"px";
+}
+function queueFit(){ if(fitQueued)return; fitQueued=true; (window.requestAnimationFrame||window.setTimeout)(fitPanes); }
+window.addEventListener("scroll",queueFit,{passive:true});
+fitPanes();
+if(window.ResizeObserver&&$(".legend"))new ResizeObserver(queueFit).observe($(".legend"));
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(queueFit);
 load();
 })();
 </script>

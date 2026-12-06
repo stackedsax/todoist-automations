@@ -994,6 +994,16 @@ describe('TriageUI.html', () => {
     });
   });
 
+  test('the detail pane, page padding and toast stay clear of the measured legend height', () => {
+    expect(html).toContain('max-height:calc(100vh - 24px - var(--legend-h))');
+    expect(html).toContain('padding-block:18px calc(var(--legend-h) + 18px)');
+    expect(html).toContain('bottom:calc(var(--legend-h) + 16px + env(safe-area-inset-bottom,0px))');
+    expect(script).toContain('function fitPanes()');
+    expect(script).toContain('d.style.maxHeight=Math.max(160,window.innerHeight-h-top-12)+"px"');
+    expect(script).toContain('window.addEventListener("scroll",queueFit,{passive:true})');
+    expect(script).toContain('new ResizeObserver(queueFit)');
+  });
+
   test('both themes via prefers-color-scheme tokens; phone layout', () => {
     expect(html).toMatch(/@media \(prefers-color-scheme: dark\)/);
     expect(html).toMatch(/--bg:#111318/);
