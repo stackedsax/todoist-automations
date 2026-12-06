@@ -281,9 +281,14 @@ function groupRank(i){
   if(view.sort==="due")return i.due?0:1;
   return 0;
 }
-/** Time (oldest first) is the base order and the tie-break inside every group; uncertain last is an outer partition. */
+/**
+ * Time (oldest first) is the base order and the tie-break inside every group; uncertain last is an
+ * outer partition. Items queued in one run share a timestamp to the millisecond, so ties keep the
+ * sheet (arrival) order rather than falling back to the id, which is a hash.
+ */
 function ordered(list){
-  var byTime=function(a,b){return String(a.createdAt||"").localeCompare(String(b.createdAt||""))||String(a.id).localeCompare(String(b.id))};
+  var pos={}; items.forEach(function(i,n){pos[i.id]=n});
+  var byTime=function(a,b){return String(a.createdAt||"").localeCompare(String(b.createdAt||""))||((pos[a.id]||0)-(pos[b.id]||0))};
   var out=list.slice().sort(byTime);
   if(view.sort!=="time"){
     var first={}; out.forEach(function(i,n){var g=groupOf(i); if(first[g]===undefined)first[g]=n});
@@ -298,7 +303,7 @@ function ordered(list){
       return byTime(a,b);
     });
   }
-  if(view.uncertainLast)out.sort(function(a,b){return (isUncertain(a)?1:0)-(isUncertain(b)?1:0)});
+  if(view.uncertainLast)out=out.filter(function(i){return !isUncertain(i)}).concat(out.filter(isUncertain));
   return out;
 }
 function visible(){

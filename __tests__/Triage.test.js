@@ -967,6 +967,13 @@ describe('TriageUI.html', () => {
       expect(m.groupOf(base[0])).toBe('No due date');
     });
 
+    test('same-millisecond items keep sheet order (ids are hashes, not sequence numbers)', () => {
+      const same = ['z9', 'a1', 'm5', 'b2'].map((id, n) => ({ id, status: 'pending', createdAt: t(2), source: 'slack', origin: '#x', project: 'GR', confidence: n === 1 ? 'low' : 'high' }));
+      expect(ids(model({}, same).visible())).toBe('z9a1m5b2');
+      expect(ids(model({ uncertainLast: true }, same).visible())).toBe('z9m5b2a1');
+      expect(ids(model({ sort: 'origin' }, same).visible())).toBe('z9a1m5b2');
+    });
+
     test('uncertain last: low confidence and duplicates sink to the bottom, order kept inside each half', () => {
       const m = model({ uncertainLast: true }, base);
       expect(ids(m.visible())).toBe('cadfbe');
