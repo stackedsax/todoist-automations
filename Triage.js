@@ -51,7 +51,7 @@ const Triage = {
 
   /** Fields the UI needs (the ready-made description and undo stack stay server-side). */
   CLIENT_FIELDS_: [
-    'id', 'status', 'createdAt', 'source', 'sourceKey', 'origin', 'link', 'title', 'quote', 'why', 'kind', 'due',
+    'id', 'status', 'createdAt', 'sourceAt', 'source', 'sourceKey', 'origin', 'link', 'title', 'quote', 'why', 'kind', 'due',
     'resurface', 'waitOn', 'waitOnEmail', 'project', 'section', 'confidence', 'routeConfidence', 'dupTaskId',
     'dupTaskTitle', 'dupTaskDone', 'chips', 'resolvedAt', 'resultTaskId', 'notDuplicate'
   ],
@@ -124,7 +124,28 @@ const Triage = {
     out.canUndo = Array.isArray(item.undo) && item.undo.length > 0;
     out.dupTaskUrl = item.dupTaskId ? Todoist.taskUrl(item.dupTaskId) : null;
     out.resultTaskUrl = item.resultTaskId ? Todoist.taskUrl(item.resultTaskId) : null;
+    out.sourceAt = Triage.sourceAt_(item);
     return out;
+  },
+
+  MONTHS_: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+
+  /**
+   * When the meeting, email or message happened (the UI's time order). Items queued before
+   * `sourceAt` existed fall back to the Slack message ts in the sourceKey, else to the "EEE d MMM"
+   * day in the origin line, taking the latest year that is not after the item was queued.
+   */
+  sourceAt_(item) {
+    if (item.sourceAt) return item.sourceAt;
+    const slack = /^slack:[^:]+:[^:]+:(\d{9,})(?:\.\d+)?$/.exec(String(item.sourceKey || ''));
+    if (slack) return new Date(Number(slack[1]) * 1000).toISOString();
+    const day = /\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.exec(String(item.origin || ''));
+    if (!day) return null;
+    const ref = Util.parseDate(item.createdAt) || Util.now();
+    const month = Triage.MONTHS_.indexOf(day[2]);
+    let d = new Date(ref.getFullYear(), month, +day[1]);
+    if (d.getTime() > ref.getTime() + 86400000) d = new Date(ref.getFullYear() - 1, month, +day[1]);
+    return d.toISOString();
   },
 
   filteredSummary_(f) {

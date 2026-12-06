@@ -156,6 +156,7 @@ Rules the extractor MUST follow (put these in the prompt and test the post-proce
 {
   id: "q_<hash>",                    // stable: Util.hash(source + sourceId + normalised title)
   createdAt: ISO, status: "pending" | "accepted" | "dismissed" | "waiting",
+  sourceAt: ISO|null,                // when the meeting / email / Slack message happened (the UI's time order)
   source: "meeting" | "email" | "slack" | "system",
   sourceKey: "granola:not_xxx" | "gmail:<threadId>" | "slack:<ws>:<channel>:<ts>" | "check:<date>",
   origin: "Granola · Secure Copy/Paste Internal Sync · Thu 24 Sep",

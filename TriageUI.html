@@ -285,12 +285,15 @@ function groupRank(i){
 }
 /**
  * Time (oldest first) is the base order and the tie-break inside every group; uncertain last is an
- * outer partition. Items queued in one run share a timestamp to the millisecond, so ties keep the
- * sheet (arrival) order rather than falling back to the id, which is a hash.
+ * outer partition. "Time" is when the meeting, email or message happened (sourceAt), not when the
+ * item was queued, so a backfilled October meeting sorts before yesterday's. Items queued in one run
+ * share a timestamp to the millisecond, so ties keep the sheet (arrival) order rather than falling
+ * back to the id, which is a hash.
  */
 function ordered(list){
   var pos={}; items.forEach(function(i,n){pos[i.id]=n});
-  var byTime=function(a,b){return String(a.createdAt||"").localeCompare(String(b.createdAt||""))||((pos[a.id]||0)-(pos[b.id]||0))};
+  var when=function(i){return String(i.sourceAt||i.createdAt||"")};
+  var byTime=function(a,b){return when(a).localeCompare(when(b))||String(a.createdAt||"").localeCompare(String(b.createdAt||""))||((pos[a.id]||0)-(pos[b.id]||0))};
   var out=list.slice().sort(byTime);
   if(view.sort!=="time"){
     var first={}; out.forEach(function(i,n){var g=groupOf(i); if(first[g]===undefined)first[g]=n});

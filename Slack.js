@@ -600,6 +600,7 @@ const Slack = {
       source: 'slack',
       sourceKey: m.key,
       origin: Slack.originLine_(ws, m.channel, m.channelName, m.ts, m.isDm, m.userName),
+      sourceAt: Util.isoOrNull(Number(m.ts) * 1000),
       link: m.permalink || null,
       title: item.title,
       quote: item.quote || '',

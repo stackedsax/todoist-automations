@@ -351,6 +351,7 @@ const Inbox = {
       source: 'email',
       sourceKey: sourceKey,
       origin: Inbox.origin(info),
+      sourceAt: Util.isoOrNull(info.lastDate),
       link: info.link,
       title: item.title,
       quote: item.quote || '',

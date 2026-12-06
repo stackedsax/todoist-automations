@@ -200,6 +200,12 @@ const Util = {
     return new Date(v);
   },
 
+  /** ISO string of a date-like value (Date, ISO string, epoch ms), or null when missing/invalid. */
+  isoOrNull(v) {
+    const d = Util.parseDate(v);
+    return d ? d.toISOString() : null;
+  },
+
   /** Parse ISO/date string to Date, or null when missing/invalid. */
   parseDate(v) {
     if (v === null || v === undefined || v === '') return null;

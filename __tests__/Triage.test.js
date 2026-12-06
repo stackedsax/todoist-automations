@@ -967,6 +967,16 @@ describe('TriageUI.html', () => {
       expect(m.groupOf(base[0])).toBe('No due date');
     });
 
+    test('time is the source date, not the queue date: a backfilled old meeting sorts first', () => {
+      const list = [
+        { id: 'new', status: 'pending', createdAt: t(4), sourceAt: '2026-12-04T09:00:00.000Z', source: 'meeting', origin: 'Tommy', project: 'ISC', confidence: 'low' },
+        { id: 'old', status: 'pending', createdAt: t(5), sourceAt: '2026-11-02T09:00:00.000Z', source: 'meeting', origin: 'Seth', project: 'ISC', confidence: 'low' },
+        { id: 'nosrc', status: 'pending', createdAt: t(3), sourceAt: null, source: 'system', origin: 'Check', project: 'Me', confidence: 'low' }
+      ];
+      expect(ids(model({}, list).visible())).toBe('oldnosrcnew');
+      expect(ids(model({ uncertainLast: true }, list).visible())).toBe('oldnosrcnew');
+    });
+
     test('same-millisecond items keep sheet order (ids are hashes, not sequence numbers)', () => {
       const same = ['z9', 'a1', 'm5', 'b2'].map((id, n) => ({ id, status: 'pending', createdAt: t(2), source: 'slack', origin: '#x', project: 'GR', confidence: n === 1 ? 'low' : 'high' }));
       expect(ids(model({}, same).visible())).toBe('z9a1m5b2');
@@ -1024,5 +1034,26 @@ describe('TriageUI.html', () => {
     expect(script).toContain('skel');
     expect(script).toContain('All caught up.');
     expect(script).toContain('Try again');
+  });
+});
+
+describe('Triage.sourceAt_ (time order for items queued before sourceAt existed)', () => {
+  const Triage = setup().ctx.Triage;
+  test('keeps an explicit sourceAt', () => {
+    expect(Triage.sourceAt_({ sourceAt: '2026-11-02T09:00:00.000Z', origin: 'Granola · X · Fri 4 Dec' })).toBe('2026-11-02T09:00:00.000Z');
+  });
+  test('Slack items: the message ts in the sourceKey', () => {
+    expect(Triage.sourceAt_({ sourceKey: 'slack:ISC:C1:1764800000.000100', origin: 'Slack · ISC · #ops · Thu 3 Dec' })).toBe(new Date(1764800000000).toISOString());
+  });
+  test('otherwise the day in the origin line, in the latest year not after createdAt', () => {
+    const nov = Triage.sourceAt_({ createdAt: '2026-12-05T10:00:00.000Z', origin: 'Granola · Seth & Alex · Mon 2 Nov' });
+    expect(nov.slice(0, 7)).toBe('2026-11');
+    const dec = Triage.sourceAt_({ createdAt: '2026-01-03T10:00:00.000Z', origin: 'Email · Subject · Bob · Tue 30 Dec' });
+    expect(dec.slice(0, 7)).toBe('2025-12');
+    expect(Triage.sourceAt_({ createdAt: '2026-12-05T10:00:00.000Z', origin: 'Weekly check' })).toBeNull();
+  });
+  test('clientItem carries sourceAt', () => {
+    const out = Triage.clientItem({ id: 'q1', sourceKey: 'slack:ISC:C1:1764800000.000100', origin: 'x' });
+    expect(out.sourceAt).toBe(new Date(1764800000000).toISOString());
   });
 });
